@@ -119,19 +119,19 @@ test("RES-212 forms id validation rejects null and blank ids", async (t) => {
 
   await assert.rejects(
     () => forms.find(null),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => forms.find(" "),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => forms.subscribe(null, { email: "a@x.com" }),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => forms.submissions(null),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });

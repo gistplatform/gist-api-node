@@ -349,10 +349,9 @@ export class Transport implements PageLinkTransport {
           }
           throw error;
         }
-        const failure =
-          error instanceof TransportFailure
-            ? error.failure
-            : classifyFailure(error, false);
+        // Only failures reported by the network layer are retryable.
+        if (!(error instanceof TransportFailure)) throw error;
+        const failure = error.failure;
         if (shouldRetryFailure(prepared.method, failure) && attempt < this.#maxRetries) {
           await this.#sleep(this.#backoffDelay(attempt));
           attempt += 1;
@@ -599,12 +598,7 @@ export class Transport implements PageLinkTransport {
         });
       };
 
-      try {
-        req = requestFn(options, onResponse);
-      } catch (error) {
-        rejectError(error);
-        return;
-      }
+      req = requestFn(options, onResponse);
 
       req.on("socket", (socket: Socket) => {
         if (settled) {

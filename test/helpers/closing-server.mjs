@@ -1,6 +1,6 @@
 import net from "node:net";
 
-export async function startClosingServer() {
+export async function startClosingServer(onConnect = (socket) => socket.end()) {
   let acceptedCount = 0;
   const sockets = new Set();
   const server = net.createServer((socket) => {
@@ -9,7 +9,7 @@ export async function startClosingServer() {
     socket.on("error", () => {});
     socket.on("close", () => sockets.delete(socket));
     socket.resume();
-    socket.end();
+    onConnect(socket);
   });
   await new Promise((resolve, reject) => {
     server.once("error", reject);

@@ -195,8 +195,6 @@ export interface ContactListOptions {
   email_like?: string;
   search_user_id?: string;
   search_email?: string;
-  email?: string;
-  user_id?: string | number;
 }
 
 export type ContactCompanyInput =
@@ -1113,7 +1111,8 @@ export function createResources(transport: Transport): PeopleResources {
       let filter: unknown = [];
       if (filterQuery !== null && filterQuery !== undefined) {
         const serialized = JSON.stringify(filterQuery);
-        filter = serialized === undefined ? [] : JSON.parse(serialized);
+        if (serialized === undefined) throw new TypeError("filter_query must be JSON serializable");
+        filter = JSON.parse(serialized);
       }
       const requestBody = { filter_query: filter };
       const response = await transport.request("POST", "/conversations/search", {

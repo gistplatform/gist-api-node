@@ -174,19 +174,19 @@ test("RES-279 subscriptionTypes id validation rejects null and blank ids", async
 
   await assert.rejects(
     () => subscriptionTypes.find(null),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => subscriptionTypes.find(" "),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => subscriptionTypes.subscribe(null, { email: "a@x.com" }),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => subscriptionTypes.unsubscribe(null, { email: "a@x.com" }),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });

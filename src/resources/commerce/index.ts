@@ -135,11 +135,11 @@ export interface EcommerceOrder {
   currency_code: string;
   financial_status: EcommerceFinancialStatus | null;
   fulfillment_status: string | null;
-  order_total: number;
-  discount_total: number | null;
-  tax_total: number | null;
-  shipping_total: number | null;
-  refund_total: number | null;
+  order_total: number | string;
+  discount_total: number | string | null;
+  tax_total: number | string | null;
+  shipping_total: number | string | null;
+  refund_total: number | string | null;
   order_url: string | null;
   tracking_number: string | null;
   tracking_carrier: string | null;
@@ -244,13 +244,12 @@ export interface EcommerceCart {
   customer: EcommerceCustomer;
   checkout_url: string | null;
   currency_code: string;
-  order_total: number;
-  discount_total: number | null;
-  tax_total: number | null;
+  order_total: number | string;
+  discount_total: number | string | null;
+  tax_total: number | string | null;
   created_at: string | null;
   updated_at: string | null;
   line_items: EcommerceLineItem[];
-  deleted?: boolean;
   [key: string]: unknown;
 }
 

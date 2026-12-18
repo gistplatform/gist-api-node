@@ -124,6 +124,7 @@ test("RES-018 assets.upload uploads from an open File without closing or rewindi
   assert.ok(request.text().includes(`filename="${basename(filePath)}"`));
   assert.equal(stream.destroyed, false);
   assert.equal(stream.readableEnded, true);
+  assert.equal(stream.bytesRead, 3);
   assert.equal(fstatSync(fd).size, 3);
 });
 
@@ -272,4 +273,16 @@ test("assets.upload reuses the original multipart body after a 429", async (t) =
   assert.match(mock.requests[0].text(), /original bytes/);
   assert.deepEqual(mock.requests[1].body, mock.requests[0].body);
   assert.equal(mock.requests[1].headers["content-type"], mock.requests[0].headers["content-type"]);
+});
+
+test("assets.upload rejects exhausted and text-decoded streams before I/O", async (t) => {
+  const mock = createMockHttp(t);
+  const ended = binaryStream("already read");
+  ended.resume();
+  await once(ended, "end");
+  const decoded = binaryStream(Buffer.from([255, 216])).setEncoding("utf8");
+  for (const stream of [ended, decoded]) {
+    await assert.rejects(makeClient().assets.upload(stream), /binary stream/);
+  }
+  assert.equal(mock.requests.length, 0);
 });

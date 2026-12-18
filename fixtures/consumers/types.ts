@@ -380,3 +380,16 @@ function checkPeopleResponses(client: GistClient, conversation: Conversation) {
   return { until, closer, missingContact };
 }
 void checkPeopleResponses;
+
+function checkWireFields(client: GistClient, order: EcommerceOrder, article: Article) {
+  // @ts-expect-error Decimal totals may arrive as strings.
+  order.order_total.toFixed(2);
+  void client.articles.update(1, {
+    parent_id: article.parent_id ?? 1,
+    secondary_ids: article.secondary_ids,
+  });
+  void client.collections.update(1, { parent_collection_id: 2 });
+  // @ts-expect-error A single contact lookup belongs on findBy.
+  void client.contacts.list({ email: "test@example.com" });
+}
+void checkWireFields;

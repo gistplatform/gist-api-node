@@ -116,6 +116,7 @@ test("RES-106 conversations.search re-POSTs same body snapshot when following pa
 
   const first = await makeClient().conversations.search(filter, { per_page: 1 });
   // Node adaptation: search snapshots filter_query before I/O for later POST pages.
+  filter[0].value = "pending";
   filter.push({ field: "state", operator: "=", value: "closed" });
   const second = await first.nextPage();
 
@@ -259,7 +260,7 @@ test("RES-113 conversations.find rejects null id before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().conversations.find(null),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -299,7 +300,7 @@ test("RES-116 conversations.update rejects null id before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().conversations.update(null, { title: "x" }),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -362,7 +363,7 @@ test("RES-120 conversations.messages rejects null id before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().conversations.messages(null),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -386,7 +387,7 @@ test("RES-122 conversations.reply rejects blank id before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().conversations.reply("", { body: "Hello" }),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -583,4 +584,10 @@ test("RES-134 conversations.untag deletes tags with JSON body and unwraps conver
   const request = singleRequest(mock, "DELETE", "/conversations/5/tags");
   assert.equal(request.headers["content-type"], "application/json");
   assert.equal(request.text(), '{"message_id":1,"tag_id":2}');
+});
+
+test("a non-serializable search cannot become an unfiltered request", async (t) => {
+  const mock = createMockHttp(t);
+  await assert.rejects(makeClient().conversations.search(() => 1), TypeError);
+  assert.equal(mock.requests.length, 0);
 });

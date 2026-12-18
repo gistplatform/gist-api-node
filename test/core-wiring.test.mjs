@@ -790,3 +790,31 @@ test("public client retries GET 503 once and does not retry POST 503", async (t)
   );
   unexpectedIsEmpty(mock);
 });
+
+test("timeout options respect the Node timer limit", () => {
+  for (const option of ["readTimeout", "openTimeout"]) {
+    makeClient({ [option]: 2147483.647 });
+    assert.throws(() => makeClient({ [option]: 2147483.648 }), RangeError);
+  }
+});
+
+for (const raw of ["中", "é"]) {
+  test(`reject unescaped pagination character ${raw} before I/O`, (t) =>
+    expectInvalidNextLink(t, "/teams?q=" + raw));
+}
+
+test("unsafe numeric IDs fail before a write", async (t) => {
+  const mock = createMockHttp(t);
+  await assert.rejects(makeClient({ maxRetries: 0 }).companies.delete(2 ** 53), RangeError);
+  assert.equal(mock.requests.length, 0);
+});
+
+test("local request construction errors are not retried", async (t) => {
+  const { default: https } = await import("node:https");
+  const failure = new TypeError("invalid local options");
+  const request = t.mock.method(https, "request", () => { throw failure; });
+  const pauses = [];
+  await assert.rejects(makeClient({ pause: (delay) => pauses.push(delay) }).teams.list(), failure);
+  assert.equal(request.mock.callCount(), 1);
+  assert.deepEqual(pauses, []);
+});

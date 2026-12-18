@@ -72,11 +72,11 @@ test("RES-260 segments.find rejects null and blank ids before I/O", async (t) =>
 
   await assert.rejects(
     () => segments.find(null),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => segments.find(" "),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });

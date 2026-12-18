@@ -102,6 +102,9 @@ export function requireId(value: unknown, name = "id"): string {
   if (typeof value === "number" && !Number.isInteger(value)) {
     throw new TypeError(`${name} must be a string or integer`);
   }
+  if (typeof value === "number" && !Number.isSafeInteger(value)) {
+    throw new RangeError(`${name} must be a safe integer or a string`);
+  }
   const text = String(value);
   if (text.trim() === "") {
     throw new RangeError(`${name} is required`);
@@ -290,7 +293,7 @@ export function resolvePaginationLink(baseUrl: string, link: unknown): string {
   if (typeof link !== "string" || link === "") {
     rejectLink();
   }
-  if (/[\s\x00-\x1f\x7f\\]/.test(link) || /%(?![0-9A-Fa-f]{2})/.test(link)) {
+  if (/[^\x21-\x7e]|\\/.test(link) || /%(?![0-9A-Fa-f]{2})/.test(link)) {
     rejectLink();
   }
 

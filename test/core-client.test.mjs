@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { inspect } from "node:util";
@@ -8,7 +9,8 @@ import {
 } from "@gistplatform/gist-api";
 import { createMockHttp } from "./helpers/mock-http.mjs";
 
-const USER_AGENT = `gist-api-node/1.0.0 node/${process.version}`;
+const { version } = createRequire(import.meta.url)("@gistplatform/gist-api/package.json");
+const USER_AGENT = `gist-api-node/${version} node/${process.version}`;
 const TOKEN_INFO_BODY = { workspace_id: "abc", token_type: "Bearer", expires_in: 0 };
 
 function tokenInfoRoute(mock) {

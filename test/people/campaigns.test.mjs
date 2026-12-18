@@ -120,23 +120,23 @@ test("RES-033 campaigns id validation rejects null and blank ids", async (t) => 
 
   await assert.rejects(
     () => campaigns.find(null),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => campaigns.find(" "),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => campaigns.subscribe(null, { email: "a@x.com" }),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => campaigns.unsubscribe(null, { email: "a@x.com" }),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => campaigns.unsubscribe(" ", { email: "a@x.com" }),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });

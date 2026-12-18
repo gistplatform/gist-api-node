@@ -77,15 +77,15 @@ export interface ArticleTranslationInput {
 
 export interface ArticleCreateRequest {
   translations: Record<string, ArticleTranslationInput>;
-  parent_id?: string;
-  secondary_ids?: string[];
+  parent_id?: string | number;
+  secondary_ids?: (string | number)[];
   [key: string]: unknown;
 }
 
 export interface ArticleUpdateRequest {
   translations?: Record<string, ArticleTranslationInput>;
-  parent_id?: string;
-  secondary_ids?: string[];
+  parent_id?: string | number;
+  secondary_ids?: (string | number)[];
   [key: string]: unknown;
 }
 
@@ -176,13 +176,13 @@ export interface CollectionTranslationInput {
 
 export interface CollectionCreateRequest {
   translations: Record<string, CollectionTranslationInput>;
-  parent_collection_id?: string;
+  parent_collection_id?: string | number;
   [key: string]: unknown;
 }
 
 export interface CollectionUpdateRequest {
   translations?: Record<string, CollectionTranslationInput>;
-  parent_collection_id?: string;
+  parent_collection_id?: string | number;
   [key: string]: unknown;
 }
 
@@ -512,6 +512,9 @@ function chunkToBuffer(chunk: unknown): Buffer {
 }
 
 async function readStream(stream: Readable): Promise<Buffer> {
+  if (stream.readableEnded || stream.readableEncoding != null) {
+    throw new TypeError("file must be an unread binary stream");
+  }
   const chunks: Buffer[] = [];
   for await (const chunk of stream.iterator({ destroyOnReturn: false })) {
     chunks.push(chunkToBuffer(chunk));

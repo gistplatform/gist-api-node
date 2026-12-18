@@ -144,5 +144,9 @@ export function validateTimeout(name: string, value: unknown, defaultValue: numb
   if (!Number.isFinite(value) || value <= 0) {
     throw new RangeError(`${name} must be a positive number`);
   }
+  // Larger delays overflow Node timers and fire after one millisecond.
+  if (value > 2_147_483_647 / 1000) {
+    throw new RangeError(`${name} exceeds the Node timer limit`);
+  }
   return value;
 }

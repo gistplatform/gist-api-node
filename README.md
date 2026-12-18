@@ -96,8 +96,8 @@ SDK-owned members use camelCase (`contactNotes`, `subscriptionTypes`, `contacts.
 | --- | --- | --- |
 | `accessToken` | required | API key or OAuth access token. A raw token or one with a single leading `Bearer` prefix is accepted; surrounding whitespace is trimmed and one case-insensitive `Bearer` prefix followed by whitespace is removed. The client always sends one `Authorization: Bearer <token>` header. |
 | `baseUrl` | `"https://api.getgist.com"` | Absolute `http` or `https` URL with a nonempty host, optional port and optional path prefix. Trailing slashes are stripped; the path prefix is preserved exactly once. Credentials, query strings, fragments and malformed URLs are rejected. Redirects are not followed, so a 3xx response raises `ApiError`. |
-| `openTimeout` | `5` | Connection open timeout in positive finite seconds. |
-| `readTimeout` | `30` | Response read timeout in positive finite seconds. |
+| `openTimeout` | `5` | Connection open timeout in positive seconds up to 2,147,483.647. |
+| `readTimeout` | `30` | Response read timeout in positive seconds up to 2,147,483.647. |
 | `maxRetries` | `2` | Extra attempts for retryable failures. Must be a nonnegative integer; set to `0` to disable retries. |
 
 ```js
@@ -606,7 +606,7 @@ for (let pageNumber = 1; ; pageNumber += 1) {
 
 - `collections.update` currently returns HTTP 500 on `PATCH /collections/:id` (external-api #97).
 
-Article and collection IDs are `slug_id` strings. `articles.create` requires a `translations` locale map with `title`, `html_text` and `author_id`; `status` defaults to `draft`. `parent_id` and `secondary_ids` are collection slug IDs, and `articles.search` uses `language` (not `locale`) and returns only published articles. `collections.create` requires a `translations` locale map whose values have `name`, `description` and `icon`, plus optional `parent_collection_id`; the API ignores stale top-level `name`/`parent_id` fields. Create and update validation failures sometimes arrive as HTTP 200 with `errors` and raise `UnprocessableEntityError` retaining status 200. Deleting articles or collections returns the whole `{ message }` body; deleting a nonexistent article slug also succeeds with a message. Content resources are API key only.
+Use the numeric `slug_id` for articles and collections. The SDK also accepts these IDs as strings. `articles.create` requires a `translations` locale map with `title`, `html_text` and `author_id`; `status` defaults to `draft`. `parent_id` and `secondary_ids` are collection slug IDs, and `articles.search` uses `language` (not `locale`) and returns only published articles. `collections.create` requires a `translations` locale map whose values have `name`, `description` and `icon`, plus optional `parent_collection_id`; the API ignores stale top-level `name`/`parent_id` fields. Create and update validation failures sometimes arrive as HTTP 200 with `errors` and raise `UnprocessableEntityError` retaining status 200. Deleting articles or collections returns the whole `{ message }` body; deleting a nonexistent article slug also succeeds with a message. Content resources are API key only.
 
 ## Assets
 

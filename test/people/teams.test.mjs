@@ -64,7 +64,7 @@ test("RES-308 teams.find rejects null id before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().teams.find(null),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -76,7 +76,7 @@ test("RES-309 teams.find rejects blank ids before I/O", async (t) => {
   for (const id of [" ", ""]) {
     await assert.rejects(
       () => teams.find(id),
-      (error) => error instanceof Error && error.message === "id is required",
+      (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
     );
   }
   assert.equal(mock.requests.length, 0);

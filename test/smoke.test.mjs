@@ -636,7 +636,7 @@ async function runMain(t, fake, options = {}) {
 
 function assertNoLeak(output, extra = []) {
   assert.ok(!output.includes(FAKE_TOKEN), "token leaked in output");
-  assert.ok(!output.includes("Traceback"), "stack trace leaked in output");
+  assert.doesNotMatch(output, /\n\s+at \S+/, "stack trace leaked in output");
   for (const text of extra) {
     assert.ok(!output.includes(text), `sensitive text leaked: ${text}`);
   }
@@ -677,7 +677,7 @@ test("CLI requires GIST_API_KEY without network", async (t) => {
   assert.match(spawned.stderr, /GIST_API_KEY/);
   assert.ok(!spawned.stderr.includes("/nonexistent/secret"));
   assert.ok(!spawned.stderr.includes("evil.example"));
-  assert.ok(!spawned.stderr.includes("Traceback"));
+  assert.doesNotMatch(spawned.stderr, /\n\s+at \S+/);
 });
 
 test("wrong or missing workspace aborts before any write", async (t) => {
@@ -713,7 +713,7 @@ test("wrong or missing workspace aborts before any write", async (t) => {
     );
     assertNoLeak(result.out + result.err, ["Something went wrong"]);
     assert.deepEqual(result.sleeps, []);
-    assert.match(result.err, /^abort: (token_info failed|workspace identity mismatch)\n$/);
+    assert.equal(result.err, tokenInfo.errors ? "abort: token_info failed\n" : "abort: workspace identity mismatch\n");
   }
 });
 

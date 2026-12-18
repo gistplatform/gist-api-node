@@ -52,7 +52,7 @@ test("RES-282 tags.create rejects blank name before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().tags.create({ name: " " }),
-    (error) => error instanceof Error && error.message === "name is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "name is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -76,7 +76,7 @@ test("RES-284 tags.update rejects null id before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().tags.update(null, { name: "VIP" }),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -86,7 +86,7 @@ test("RES-285 tags.update rejects blank name before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().tags.update(5, { name: " " }),
-    (error) => error instanceof Error && error.message === "name is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "name is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -140,7 +140,7 @@ test("RES-288 tags.tagContacts rejects empty contacts array before I/O", async (
   await assert.rejects(
     () => makeClient().tags.tagContacts({ name: "a", contacts: [] }),
     (error) =>
-      error instanceof Error &&
+      (error instanceof TypeError || error instanceof RangeError) &&
       error.message === "contacts must be a non-empty array",
   );
   assert.equal(mock.requests.length, 0);
@@ -156,7 +156,7 @@ test("RES-289 tags.tagContacts rejects non-map contact before I/O", async (t) =>
         contacts: ["a@x.com"],
       }),
     (error) =>
-      error instanceof Error && error.message === "each contact must be a map",
+      (error instanceof TypeError || error instanceof RangeError) && error.message === "each contact must be a map",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -170,7 +170,7 @@ test("RES-290 tags.tagContacts rejects blank name before I/O", async (t) => {
         name: " ",
         contacts: [{ email: "a@x.com" }],
       }),
-    (error) => error instanceof Error && error.message === "name is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "name is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -243,7 +243,7 @@ test("RES-293 tags.untagContacts rejects non-array contacts before I/O", async (
   await assert.rejects(
     () => makeClient().tags.untagContacts({ name: "a", contacts: "x" }),
     (error) =>
-      error instanceof Error &&
+      (error instanceof TypeError || error instanceof RangeError) &&
       error.message === "contacts must be a non-empty array",
   );
   assert.equal(mock.requests.length, 0);
@@ -259,7 +259,7 @@ test("RES-294 tags.untagContacts rejects non-map contact before I/O", async (t) 
         contacts: ["a@x.com"],
       }),
     (error) =>
-      error instanceof Error && error.message === "each contact must be a map",
+      (error instanceof TypeError || error instanceof RangeError) && error.message === "each contact must be a map",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -284,7 +284,7 @@ test("RES-296 tags.delete rejects blank id before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().tags.delete(""),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });

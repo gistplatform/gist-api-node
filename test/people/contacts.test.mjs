@@ -60,11 +60,11 @@ test("RES-070 contacts.find rejects null and blank ids before I/O", async (t) =>
 
   await assert.rejects(
     () => contacts.find(null),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   await assert.rejects(
     () => contacts.find(""),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -142,11 +142,11 @@ test("RES-076 contacts.findBy requires exactly one of email or user_id", async (
 
   await assert.rejects(
     () => contacts.findBy(),
-    (error) => error instanceof Error && error.message === message,
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === message,
   );
   await assert.rejects(
     () => contacts.findBy({ email: "a@example.com", user_id: 42 }),
-    (error) => error instanceof Error && error.message === message,
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === message,
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -157,15 +157,15 @@ test("RES-077 contacts.findBy rejects present but blank identifiers", async (t) 
 
   await assert.rejects(
     () => contacts.findBy({ email: "" }),
-    (error) => error instanceof Error && error.message === "email must not be blank",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "email must not be blank",
   );
   await assert.rejects(
     () => contacts.findBy({ email: "", user_id: 7 }),
-    (error) => error instanceof Error && error.message === "email must not be blank",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "email must not be blank",
   );
   await assert.rejects(
     () => contacts.findBy({ user_id: "  " }),
-    (error) => error instanceof Error && error.message === "user_id must not be blank",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "user_id must not be blank",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -236,7 +236,7 @@ test("RES-082 contacts.delete rejects null id before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().contacts.delete(null),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -248,7 +248,7 @@ test("RES-083 contacts.delete rejects dot path ids before I/O", async (t) => {
   for (const id of ["..", "."]) {
     await assert.rejects(
       () => contacts.delete(id),
-      (error) => error instanceof Error && error.message === "id is invalid",
+      (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is invalid",
     );
   }
   assert.equal(mock.requests.length, 0);
@@ -290,11 +290,11 @@ test("RES-086 contacts.deleteBy requires exactly one of email or user_id", async
 
   await assert.rejects(
     () => contacts.deleteBy(),
-    (error) => error instanceof Error && error.message === message,
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === message,
   );
   await assert.rejects(
     () => contacts.deleteBy({ email: "a@example.com", user_id: 42 }),
-    (error) => error instanceof Error && error.message === message,
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === message,
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -305,15 +305,15 @@ test("RES-087 contacts.deleteBy rejects present but blank identifiers", async (t
 
   await assert.rejects(
     () => contacts.deleteBy({ email: "" }),
-    (error) => error instanceof Error && error.message === "email must not be blank",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "email must not be blank",
   );
   await assert.rejects(
     () => contacts.deleteBy({ user_id: 7, email: " " }),
-    (error) => error instanceof Error && error.message === "email must not be blank",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "email must not be blank",
   );
   await assert.rejects(
     () => contacts.deleteBy({ user_id: " " }),
-    (error) => error instanceof Error && error.message === "user_id must not be blank",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "user_id must not be blank",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -366,7 +366,7 @@ test("RES-091 contacts.batchStatus rejects missing batch_id", async (t) => {
 
   await assert.rejects(
     () => makeClient().contacts.batchStatus(null),
-    (error) => error instanceof Error && error.message === "batch_id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "batch_id is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -392,12 +392,12 @@ test("RES-093 contacts.companies rejects null, blank and dot contact_id", async 
   for (const value of [null, ""]) {
     await assert.rejects(
       () => contacts.companies(value),
-      (error) => error instanceof Error && error.message === "contact_id is required",
+      (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "contact_id is required",
     );
   }
   await assert.rejects(
     () => contacts.companies("."),
-    (error) => error instanceof Error && error.message === "contact_id is invalid",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "contact_id is invalid",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -437,12 +437,12 @@ test("RES-096 contacts.addCompany rejects null, blank and dot contact_id", async
   for (const value of [null, ""]) {
     await assert.rejects(
       () => contacts.addCompany(value, { id: 21 }),
-      (error) => error instanceof Error && error.message === "contact_id is required",
+      (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "contact_id is required",
     );
   }
   await assert.rejects(
     () => contacts.addCompany(".", { id: 21 }),
-    (error) => error instanceof Error && error.message === "contact_id is invalid",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "contact_id is invalid",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -486,12 +486,12 @@ test("RES-099 contacts.removeCompany rejects invalid contact_id", async (t) => {
   for (const value of [null, ""]) {
     await assert.rejects(
       () => contacts.removeCompany(value, 21),
-      (error) => error instanceof Error && error.message === "contact_id is required",
+      (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "contact_id is required",
     );
   }
   await assert.rejects(
     () => contacts.removeCompany(".", 21),
-    (error) => error instanceof Error && error.message === "contact_id is invalid",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "contact_id is invalid",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -503,12 +503,12 @@ test("RES-100 contacts.removeCompany rejects invalid company_id", async (t) => {
   for (const value of [null, ""]) {
     await assert.rejects(
       () => contacts.removeCompany(5, value),
-      (error) => error instanceof Error && error.message === "company_id is required",
+      (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "company_id is required",
     );
   }
   await assert.rejects(
     () => contacts.removeCompany(5, "."),
-    (error) => error instanceof Error && error.message === "company_id is invalid",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "company_id is invalid",
   );
   assert.equal(mock.requests.length, 0);
 });

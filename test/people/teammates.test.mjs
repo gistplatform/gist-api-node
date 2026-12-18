@@ -51,7 +51,7 @@ test("RES-299 teammates.find rejects null id before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().teammates.find(null),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -61,7 +61,7 @@ test("RES-300 teammates.find rejects blank id before I/O", async (t) => {
 
   await assert.rejects(
     () => makeClient().teammates.find(" "),
-    (error) => error instanceof Error && error.message === "id is required",
+    (error) => (error instanceof TypeError || error instanceof RangeError) && error.message === "id is required",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -122,7 +122,7 @@ test("RES-304 teammates.findBy rejects blank email before I/O", async (t) => {
     await assert.rejects(
       () => teammates.findBy({ email }),
       (error) =>
-        error instanceof Error && error.message === "email must not be blank",
+        (error instanceof TypeError || error instanceof RangeError) && error.message === "email must not be blank",
     );
   }
   assert.equal(mock.requests.length, 0);
