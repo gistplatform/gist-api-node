@@ -1,0 +1,935 @@
+# @gistplatform/gist-api
+
+The official Node.js server client for the [Gist API](https://developers.getgist.com/): contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, notes, deals and pipelines, help center articles and collections, news, file uploads and ecommerce.
+
+Node.js 22+ server client. It uses the built-in `node:http` and `node:https` modules, has zero runtime dependencies, ships strict TypeScript declarations, and provides both ESM `import` and CommonJS `require` entry points.
+
+## Contents
+
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Authentication](#authentication)
+- [Contacts](#contacts)
+- [Conversations](#conversations)
+- [Events](#events)
+- [Tags](#tags)
+- [Subscription types](#subscription-types)
+- [Segments](#segments)
+- [Forms](#forms)
+- [Campaigns](#campaigns)
+- [Teams](#teams)
+- [Teammates](#teammates)
+- [Companies](#companies)
+- [Notes](#notes)
+- [Pipelines and stages](#pipelines-and-stages)
+- [Deals](#deals)
+- [Articles and collections](#articles-and-collections)
+- [Assets](#assets)
+- [News](#news)
+- [Ecommerce](#ecommerce)
+- [Workspace](#workspace)
+- [Pagination](#pagination)
+- [Errors](#errors)
+- [Retries](#retries)
+- [Concurrency](#concurrency)
+- [TypeScript and module formats](#typescript-and-module-formats)
+- [Development](#development)
+- [Releasing](#releasing)
+- [License](#license)
+
+## Installation
+
+```sh
+npm install @gistplatform/gist-api
+```
+
+Requires Node.js 22 or later. The package has no runtime dependencies and includes declarations for TypeScript.
+
+Both module formats expose the same named exports:
+
+```js
+import { GistClient, Page, ApiError } from "@gistplatform/gist-api";
+```
+
+```js
+const { GistClient, Page, ApiError } = require("@gistplatform/gist-api");
+```
+
+There is no default export.
+
+## Quick start
+
+Run the SDK on a server, not in browser bundles. Read the API key from server configuration or a secret manager:
+
+```js
+import { GistClient } from "@gistplatform/gist-api";
+
+const accessToken = process.env.GIST_API_KEY;
+if (!accessToken) throw new Error("GIST_API_KEY is required");
+
+const client = new GistClient({ accessToken });
+
+const contact = await client.contacts.create({
+  email: "ada@example.com",
+  name: "Ada Lovelace",
+});
+console.log(contact.id); // 42
+
+const page = await client.contacts.list({ per_page: 50 });
+for (const record of page) {
+  console.log(record.email);
+}
+```
+
+Resource methods return plain objects with string keys and the API's field names unchanged: the outer response envelope is removed where the method unwraps a record. Unknown response fields and caller custom keys are preserved. List methods return a `Page` (see [Pagination](#pagination)).
+
+Methods that take attributes accept one plain object with the API's field names, including unknown custom keys. TypeScript types known request fields and known response fields; unknown extension keys are typed as `unknown`. Results are never coerced into models. Locally created copies mean caller objects, arrays and nested values are never mutated, including when a method forces a field such as `assignee_id: null` or `untag: true`.
+
+SDK-owned members use camelCase (`contactNotes`, `subscriptionTypes`, `conversations.findBy` style names, `batchCreate`, `tagContacts`, `newsCenters`, `ecommerce.stores`). API request and response fields keep their original spelling (`per_page`, `user_id`, `first_name`, `from`, `custom_properties`). `from` is an ordinary property name in JavaScript, so conversation sender and actor objects use `{ from: ... }` directly.
+
+## Configuration
+
+`new GistClient(options)` accepts:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `accessToken` | required | API key or OAuth access token. A raw token or one with a single leading `Bearer` prefix is accepted; surrounding whitespace is trimmed and one case-insensitive `Bearer` prefix followed by whitespace is removed. The client always sends one `Authorization: Bearer <token>` header. |
+| `baseUrl` | `"https://api.getgist.com"` | Absolute `http` or `https` URL with a nonempty host, optional port and optional path prefix. Trailing slashes are stripped; the path prefix is preserved exactly once. Credentials, query strings, fragments and malformed URLs are rejected. Redirects are not followed, so a 3xx response raises `ApiError`. |
+| `openTimeout` | `5` | Connection open timeout in positive finite seconds. |
+| `readTimeout` | `30` | Response read timeout in positive finite seconds. |
+| `maxRetries` | `2` | Extra attempts for retryable failures. Must be a nonnegative integer; set to `0` to disable retries. |
+
+```js
+import { GistClient } from "@gistplatform/gist-api";
+
+const client = new GistClient({
+  accessToken: "your-server-side-token",
+  baseUrl: "https://api.getgist.com",
+  openTimeout: 5,
+  readTimeout: 30,
+  maxRetries: 2,
+});
+```
+
+Invalid options are rejected locally with native `TypeError` or `RangeError` before any network I/O: missing, blank or malformed tokens, non-HTTP(S) URLs or URLs with credentials, query or fragment, non-positive or non-numeric timeouts, and negative, non-integer or non-numeric `maxRetries`. Error messages never echo the token.
+
+`DEFAULT_BASE_URL` is exported from the package root and also available as `GistClient.DEFAULT_BASE_URL`. The client exposes `baseUrl` but has no public token or `accessToken` reader. `String(client)`, `util.inspect(client)` and JSON serialization do not expose the token; representations show only the class and normalized base URL.
+
+Request details:
+
+- Tokens must be nonempty printable ASCII (`U+0021` to `U+007E`) with no spaces, controls or non-ASCII characters.
+- Every request sends exactly one `Authorization: Bearer <token>`, `Accept: application/json` and `User-Agent: gist-api-node/<package version> node/<runtime version>`.
+- JSON requests with a non-null body send `Content-Type: application/json` and `Content-Length`; bodyless GET and DELETE requests omit `Content-Type`. Explicit JSON `null` values in bodies are preserved. `conversations.untag` is the only DELETE with a JSON body.
+- Multipart uploads set `multipart/form-data; boundary=...` and `Content-Length` and never set a JSON content type.
+- Positional IDs are strings or integer numbers, required, nonblank after trimming, and not the exact strings `.` or `..`. Parent IDs are validated before child IDs in positional order.
+- Path segments are percent-encoded individually, including `.` as `%2E`, spaces as `%20`, `+` as `%2B`, `@` as `%40` and `/` as `%2F`. Query values use form encoding; `null` and `undefined` query entries are omitted, while `false` and `0` are retained.
+- No query parameters are emitted for an empty query map.
+- Response bodies are decoded as UTF-8 with invalid bytes replaced. An empty or whitespace-only 2xx body returns `null` before list wrapping (list methods return an empty page). A non-object JSON body is returned unchanged for envelope methods, or treated as empty records for list methods.
+
+## Authentication
+
+This is a server-side SDK. Keep `accessToken` in server configuration or a secret manager and read it inside the server process, for example from `process.env.GIST_API_KEY`. Never embed the token in browser or client-side JavaScript, logs, error reports or diagnostics, and never send it in a URL. Use a read-only API key for read-only workloads and a full API key for writes; isolate credentials and client instances per workspace or workload.
+
+Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). API keys work on every endpoint. Read-only API keys allow GET requests and `POST /conversations/search`; every other POST, PATCH or DELETE returns HTTP 403 `PermissionError`.
+
+OAuth access tokens work only on the resources an app's scopes cover; elsewhere the API returns HTTP 401 `AuthenticationError`.
+
+| Resource | OAuth token |
+| --- | --- |
+| `contacts` (`list`, `find`, `findBy`, `create`, `delete`, `deleteBy`, `batchCreate`) | Yes |
+| `conversations` (including `search`) | Yes |
+| `events.list` | Yes |
+| `tags` | Yes |
+| `teams`, `teammates` | Yes |
+| `client.tokenInfo` | Yes, with any valid token |
+| Everything else: `contacts.batchStatus`, `contacts.companies`, `contacts.addCompany`, `contacts.removeCompany`, `events.track`, subscription types, segments, forms, campaigns, companies, company properties, contact notes, company notes, pipelines, stages, deals, articles, collections, assets, news centers, news items and ecommerce | No: API key only |
+
+The workspace is determined by the credential; there is no public workspace ID or secret query/path parameter. You do not need to implement OAuth authorization or refresh flows; the client only sends the bearer token.
+
+The API rate limit is 100 requests per 10 seconds per workspace. Requests over the limit return HTTP 429 (`RateLimitError`); the client retries them as described under [Retries](#retries).
+
+## Contacts
+
+```js
+// List contacts (query fields include page, per_page, order, order_by and filters)
+const contacts = await client.contacts.list({ page: 1, per_page: 50 });
+for (const contact of contacts) {
+  console.log(contact.email);
+}
+
+// Find by id, email or user_id
+await client.contacts.find(42);
+await client.contacts.findBy({ email: "ada@example.com" });
+await client.contacts.findBy({ user_id: "user-123" });
+
+// Create or update (upsert) by id, user_id or email
+await client.contacts.create({ email: "ada@example.com", name: "Ada Lovelace" });
+await client.contacts.create({ id: 42, name: "Ada Byron" });
+await client.contacts.create({ user_id: "user-123", email: "ada@example.com" });
+
+// Delete by id, email or user_id
+// Deletions run asynchronously: find can still return the contact for a few seconds
+await client.contacts.delete(42);
+await client.contacts.deleteBy({ email: "ada@example.com" });
+await client.contacts.deleteBy({ user_id: "user-123" });
+
+// Batch create and check the import status
+const batch = await client.contacts.batchCreate([
+  { email: "ada@example.com" },
+  { email: "grace@example.com" },
+]);
+await client.contacts.batchStatus(batch.batch_id);
+```
+
+`contacts.findBy` and `contacts.deleteBy` take exactly one nonblank `email` string or `user_id` string/integer; zero, both or a blank value raises `RangeError` locally before any request. A missing, blank, `.` or `..` positional ID raises a local `TypeError` or `RangeError` before any request.
+
+`contacts.create` upserts by `id`, then `user_id`, then `email`; an email-only contact creates a lead while a `user_id` creates a user. The server requires at least one of `id`, `user_id` or `email`. `tags` and `custom_properties` are passed through, and `company_id: null` detaches a company. `contacts.delete` and `contacts.deleteBy` enqueue an asynchronous deletion job and return the pre-delete contact; poll `find` until it raises `NotFoundError` if you need to wait for removal.
+
+`contacts.batchCreate(contacts)` requires an array locally (a non-array raises `TypeError` before I/O) and sends its items unchanged. The server queues a bulk import and returns `batch_id`; validation failures are HTTP errors. `contacts.batchStatus(batchId)` returns the whole body unchanged, including import `errors`, because the operation has no expected marker.
+
+`contacts.list({ email })` and `contacts.list({ user_id })` fall into the server's single-contact branch and produce an empty page because there is no `contacts` array; use `contacts.findBy` instead.
+
+Companies a contact belongs to:
+
+```js
+// List the companies a contact belongs to
+await client.contacts.companies(42);
+
+// Add a company by id (or external_id)
+await client.contacts.addCompany(42, { id: 7 });
+await client.contacts.addCompany(42, { external_id: "acme-1" });
+
+// Remove a company from a contact
+await client.contacts.removeCompany(42, 7);
+```
+
+## Conversations
+
+```js
+// List conversations (status, order, order_by, page, per_page,
+// updated_since, created_since, starting_after)
+await client.conversations.list({ status: "open", per_page: 20, page: 1 });
+await client.conversations.list({
+  order: "asc",
+  order_by: "updated_at",
+  updated_since: 1_700_000_000,
+});
+await client.conversations.list({ starting_after: "opaque-cursor" });
+
+// Find, create and delete
+const conversationId = 101;
+await client.conversations.find(conversationId);
+await client.conversations.create({ from: { email: "ada@example.com" }, body: "Hello" });
+await client.conversations.delete(conversationId);
+
+// Close, snooze and reopen a conversation
+await client.conversations.update(conversationId, { state: "closed", teammate_id: 9 });
+await client.conversations.update(conversationId, {
+  state: "snoozed",
+  snooze_until: 1_800_000_000,
+  teammate_id: 9,
+});
+await client.conversations.update(conversationId, { state: "open", teammate_id: 9 });
+
+// Messages and replies (message_type "reply" or "note")
+await client.conversations.messages(conversationId, { per_page: 50 });
+await client.conversations.messages(conversationId, { with_notes: true });
+await client.conversations.reply(conversationId, {
+  message_type: "reply",
+  from: { type: "teammate", teammate_id: 9 },
+  body: "Hi Ada!",
+});
+await client.conversations.reply(conversationId, {
+  message_type: "note",
+  from: { type: "teammate", teammate_id: 9 },
+  body: "Follow up next week",
+});
+
+// Assignment and priority
+await client.conversations.assign(conversationId, {
+  teammate_id: 9,
+  assignee_id: 9,
+  assignee_type: "teammate",
+});
+await client.conversations.unassign(conversationId, { teammate_id: 9 }); // sends assignee_id: null
+await client.conversations.prioritize(conversationId, {
+  teammate_id: 9,
+  priority: "priority",
+});
+
+// Conversation counts
+await client.conversations.counts();
+await client.conversations.teamCounts();
+await client.conversations.teammateCounts();
+
+// Tag and untag a message
+await client.conversations.tag(conversationId, { message_id: 500, tags: "vip, trial" });
+// Conversation tags are separate from contact tags: take tag_id from the
+// conversation's "tags", not from tags.list
+await client.conversations.untag(conversationId, { message_id: 500, tag_id: 12 });
+```
+
+`conversations.unassign` forces `assignee_id` to JSON `null`, overriding any caller value on a copied body without mutating the caller's object. `conversations.untag` sends a DELETE request with a JSON body and `Content-Type: application/json`. `conversations.update` accepts `state`/`status`, `snooze_until`, `title`, `custom_properties`, and actor fields (`teammate_id`, `email`, `type: "bot"` or `from`). `conversations.messages` has `per_page` max 60 and includes notes only when `with_notes: true`.
+
+### Search
+
+```js
+// Search conversations; list options (page, per_page, order, order_by, status,
+// updated_since, created_since, starting_after) go in the query
+const results = await client.conversations.search(
+  [{ criteria: [{ key: "state", operator: "=", value: "open" }] }],
+  { per_page: 50 },
+);
+
+const following = await results.nextPage();
+for await (const conversation of results.autoPagingIter()) {
+  console.log(conversation.id);
+}
+```
+
+The first argument is `filterQuery`; `undefined` or `null` sends `filter_query: []`. The request is `POST /conversations/search`. `nextPage()` and `autoPagingIter()` re-POST the exact original JSON body to the link's path and query; they never switch to GET. POST search is not retried after a 503 or lost response, and read-only API keys may call it. See the API reference for [`filter_query`](https://developers.getgist.com/api/#search-conversations).
+
+## Events
+
+```js
+// List events; event_type: "all" includes built-in events, otherwise custom only
+await client.events.list({ event_type: "all", per_page: 50 });
+
+// Track an event
+await client.events.track({
+  event_name: "Clicked Signup Button",
+  email: "ada@example.com",
+  properties: { plan: "pro" },
+});
+```
+
+`events.track` requires `event_name` and one of `id`, `user_id` or `email`; unknown keys are sent to the server. It is API key only.
+
+## Tags
+
+```js
+// List, create and rename tags
+await client.tags.list({ per_page: 50 });
+const tag = await client.tags.create({ name: "VIP" });
+await client.tags.update(tag.id, { name: "VIP customers" });
+
+// Tag contacts (creates the tag if needed); pass id to use an existing tag
+await client.tags.tagContacts({
+  name: "VIP",
+  contacts: [{ email: "ada@example.com" }],
+});
+await client.tags.tagContacts({
+  id: 727,
+  name: "VIP",
+  contacts: [{ id: 42 }, { user_id: "user-123" }],
+});
+
+// Remove a tag from contacts
+await client.tags.untagContacts({
+  name: "VIP",
+  contacts: [{ email: "ada@example.com" }],
+});
+await client.tags.untagContacts({ id: 727, name: "VIP", contacts: [{ id: 42 }] });
+
+// Delete a tag
+await client.tags.delete(tag.id);
+```
+
+`tags.create` sends only `name`; blank names raise locally. `tags.update` sends POST (not PATCH) with forced `id` from the positional argument and `name`. `tags.tagContacts` and `tags.untagContacts` require a nonblank `name`, a non-empty `contacts` array of objects, and omit `id` when `undefined` or `null`. `untagContacts` copies each contact with string keys and forces `untag: true`, leaving caller inputs unchanged. Tag list metadata uses the `page` key when `pages` is absent; `page.pages` handles that fallback transparently.
+
+## Subscription types
+
+```js
+await client.subscriptionTypes.list();
+await client.subscriptionTypes.find(43);
+
+// Subscribe or unsubscribe a contact by email, user_id or contact_id
+await client.subscriptionTypes.subscribe(43, { email: "ada@example.com" });
+await client.subscriptionTypes.subscribe(43, { user_id: "user-123" });
+await client.subscriptionTypes.subscribe(43, { contact_id: 42 });
+await client.subscriptionTypes.unsubscribe(43, { email: "ada@example.com" });
+```
+
+`subscribe` forces `subscribed_status: true` and `unsubscribe` forces `subscribed_status: false`, overriding caller attrs on a copy. Both return the whole contact hash from the response (not unwrapped). They have no expected marker, so an HTTP 200 body with `errors` is returned unchanged instead of raising. Subscription types are not paginated (their pages have empty metadata) and are API key only.
+
+## Segments
+
+```js
+await client.segments.list({ page: 1, per_page: 20, include_count: true });
+await client.segments.find(7, { include_count: true });
+```
+
+Segments are API key only.
+
+## Forms
+
+```js
+await client.forms.list({ page: 1, per_page: 20 });
+await client.forms.find(42161287);
+await client.forms.submissions(42161287, {
+  page: 1,
+  per_page: 50,
+  subscription_state: "active",
+});
+await client.forms.subscribe(42161287, {
+  fields: { name: "Ada", email: "ada@example.com" },
+});
+```
+
+`forms.find(id)` sends `form_id` as a query parameter, not a path segment. `forms.subscribe` requires a `fields` object containing `email` (plus any configured form field keys); it returns the flat acknowledgement or redirect object including `confirmation_pending` and has no expected marker, so HTTP 200 error bodies are returned unchanged. Forms are API key only.
+
+## Campaigns
+
+```js
+await client.campaigns.list({ page: 1, per_page: 20 });
+await client.campaigns.find(39);
+await client.campaigns.subscribe(39, { email: "ada@example.com" });
+await client.campaigns.subscribe(39, { user_id: "user-123" });
+await client.campaigns.unsubscribe(3, { email: "jane@example.com" });
+```
+
+`campaigns.subscribe` forces the positional `id` into the body; `campaigns.unsubscribe` forces `id` and `unsubscribed: true`. Both require `email` or `user_id`, return the whole response body including the `campaign` wrapper, and have no marker so HTTP 200 error bodies pass through unchanged. Campaign list `status` accepts `draft`, `live` or `paused` (the server uses `live`, not `active`). Campaigns are API key only.
+
+## Teams
+
+```js
+await client.teams.list();
+await client.teams.find(814865);
+```
+
+Teams are not paginated: the returned page has `pages` as `{}` and `hasNextPage()` returns `false`. Teams are readable with OAuth tokens that have `read_teams` and with API keys.
+
+## Teammates
+
+```js
+await client.teammates.list();
+await client.teammates.find(9539);
+await client.teammates.findBy({ email: "agent@example.com" });
+```
+
+`teammates.findBy` requires a nonblank email string. Teammates are not paginated. When no active teammate matches, `teammates.find` and `teammates.findBy` currently receive HTTP 500 from the API instead of 404 (known server defect #111), so the client raises `ServerError`; once the API returns 404, the client maps it to `NotFoundError`. The client always maps the actual status and has no blanket exemption for teammate errors.
+
+## Companies
+
+```js
+// List companies (external_id and domain aren't filters: use findBy)
+await client.companies.list({ page: 1, per_page: 20 });
+
+// Find by id, external_id or domain
+await client.companies.find(7);
+await client.companies.findBy({ external_id: "acme-1" });
+await client.companies.findBy({ domain: "acme.com" });
+
+// Create or update: matches an existing company by external_id, then domain
+await client.companies.create({
+  external_id: "acme-1",
+  name: "Acme",
+  domain: "acme.com",
+});
+
+// Update and delete
+await client.companies.update(7, { name: "Acme Inc" });
+await client.companies.delete(7);
+
+// List a company's contacts
+await client.companies.contacts(7);
+
+// Company properties (custom fields)
+await client.companyProperties.list();
+await client.companyProperties.create({
+  name: "Monthly Spend",
+  data_type: "number",
+  description: "MRR in USD",
+});
+```
+
+`companies.list` rejects `external_id` and `domain` locally with a `RangeError` naming the key (or keys) and pointing to `companies.findBy`; those are not list filters. `companies.findBy` requires exactly one nonblank `external_id` or `domain`. `companies.create` upserts by `external_id`, then normalized domain, and conflicting identifiers raise plain `ApiError` with HTTP 409. `companies.update` cannot change an existing `external_id`; `custom_properties` merges with `null` deleting keys on update. `companies.delete` returns the pre-delete company hash. `companyProperties.list` is not paginated. Company operations are API key only.
+
+## Notes
+
+```js
+// Notes on a contact
+await client.contactNotes.list(42);
+await client.contactNotes.create(42, {
+  content: "Called about renewal",
+  author_id: 9,
+});
+await client.contactNotes.find(42, 5);
+await client.contactNotes.update(42, 5, { content: "Updated note" });
+await client.contactNotes.delete(42, 5);
+```
+
+`client.companyNotes` takes a company ID the same way:
+
+```js
+await client.companyNotes.list(7);
+await client.companyNotes.create(7, {
+  content: "Renewal is next month",
+  author_id: 9,
+});
+await client.companyNotes.find(7, 3);
+await client.companyNotes.update(7, 3, { content: "Renewal moved" });
+await client.companyNotes.delete(7, 3);
+```
+
+`contactNotes` and `companyNotes` are separate instances of the same note resource shape bound to the contacts and companies paths. Parent IDs are positional and validated before child IDs; errors name the parent (`contact_id` or `company_id`). `author_id` is required on create and must be an active teammate; `updated_by_id` is optional on update. Notes are API key only.
+
+## Pipelines and stages
+
+```js
+// Pipelines
+await client.pipelines.list();
+await client.pipelines.find(3);
+await client.pipelines.create({
+  name: "Sales",
+  stages: [
+    { name: "Lead", probability: 10 },
+    { name: "Won", probability: 100 },
+  ],
+});
+await client.pipelines.update(3, { name: "Sales" });
+// Deleting a default pipeline raises UnprocessableEntityError; a pipeline with
+// deals raises plain ApiError with status 409
+await client.pipelines.delete(3);
+
+// Stages belong to a pipeline
+await client.stages.list(3);
+await client.stages.find(3, 11);
+await client.stages.create(3, { name: "Demo", probability: 50 });
+await client.stages.update(3, 11, { name: "Demo booked" });
+await client.stages.delete(3, 11);
+```
+
+Pipelines and stages are not paginated: list pages have empty metadata. Omitting `stages` on pipeline create lets the server create the default open stages plus `Closed won` and `Closed lost`; `is_default` may only be `true` when sent. A pipeline with deals raises plain `ApiError` with status 409 and code `not_empty`; deleting the default pipeline raises `UnprocessableEntityError` (422). Changing probability or position on won/lost stages, or deleting them, raises `UnprocessableEntityError`; a stage holding deals also returns 409 `not_empty`. Pipeline and stage operations are API key only.
+
+## Deals
+
+```js
+// List deals (external_id isn't a filter: use findBy)
+await client.deals.list({ pipeline_id: 3, status: "open" });
+
+// Find by id or external_id
+await client.deals.find(21);
+await client.deals.findBy({ external_id: "crm-21" });
+
+// Create or update: matches an existing deal by external_id
+await client.deals.create({
+  external_id: "crm-21",
+  name: "Acme renewal",
+  stage_id: 11,
+  amount: 4990,
+});
+
+// Update and delete
+await client.deals.update(21, { amount: 5000 });
+await client.deals.delete(21);
+```
+
+`deals.list` rejects `external_id` locally with a `RangeError` pointing to `deals.findBy`. `deals.findBy` requires a nonblank `external_id` string or integer. A new deal without a matching `external_id` requires `name` and `stage_id`; `amount` defaults to `0`. `contact_ids` replaces linked contacts when supplied (up to 100), and `custom_properties` merges with `null` deleting keys on update. `deals.delete` returns the deal. Deals are API key only.
+
+## Articles and collections
+
+```js
+// IDs are the slug_id from API responses
+await client.articles.list({ status: "published" });
+await client.articles.find("how-to-reset");
+await client.articles.search({ search_text: "refund" });
+await client.articles.settings();
+
+// Create, update and delete articles; parent_id is the collection's slug_id
+await client.articles.create({
+  parent_id: "2",
+  translations: {
+    en: {
+      title: "Refunds",
+      description: "How refunds work",
+      html_text: "<p>…</p>",
+      status: "draft",
+      author_id: 9,
+    },
+  },
+});
+await client.articles.update("how-to-reset", {
+  translations: {
+    en: {
+      title: "Refund policy",
+      html_text: "<p>…</p>",
+      status: "published",
+      author_id: 9,
+    },
+  },
+});
+await client.articles.delete("how-to-reset"); // removes every translation; returns { message }
+
+// Collections
+await client.collections.list();
+await client.collections.find("getting-started");
+await client.collections.create({
+  translations: {
+    en: {
+      name: "Billing",
+      description: "Billing help",
+      icon: "credit-card",
+    },
+  },
+  parent_collection_id: "getting-started",
+});
+// collections.update currently returns HTTP 500 from the API (external-api #97)
+await client.collections.update("getting-started", {
+  translations: {
+    en: { name: "Getting started", description: "Start here", icon: "book" },
+  },
+});
+await client.collections.delete("getting-started"); // returns { message }
+```
+
+Until the API is fixed:
+
+- `articles.list` without `status` returns only drafts; pass `status: "published"` for published articles.
+- `articles.list({ collection_id: ... })` raises `ServerError` (HTTP 500).
+- The page links of `articles.search` drop `search_text` and other unlisted filters, so `nextPage()` and `autoPagingIter()` return unfiltered results. Pass `page` yourself on each `articles.search` call with the original `search_text` to preserve the search filter:
+
+```js
+for (let pageNumber = 1; ; pageNumber += 1) {
+  const page = await client.articles.search({ search_text: "refund", page: pageNumber });
+  for (const article of page) {
+    console.log(article.id);
+  }
+  if (!page.hasNextPage()) break;
+}
+```
+
+- `collections.update` currently returns HTTP 500 on `PATCH /collections/:id` (external-api #97).
+
+Article and collection IDs are `slug_id` strings. `articles.create` requires a `translations` locale map with `title`, `html_text` and `author_id`; `status` defaults to `draft`. `parent_id` and `secondary_ids` are collection slug IDs, and `articles.search` uses `language` (not `locale`) and returns only published articles. `collections.create` requires a `translations` locale map whose values have `name`, `description` and `icon`, plus optional `parent_collection_id`; the API ignores stale top-level `name`/`parent_id` fields. Create and update validation failures sometimes arrive as HTTP 200 with `errors` and raise `UnprocessableEntityError` retaining status 200. Deleting articles or collections returns the whole `{ message }` body; deleting a nonexistent article slug also succeeds with a message. Content resources are API key only.
+
+## Assets
+
+```js
+// Upload a file by path; the result has url, content_type and size
+const asset = await client.assets.upload("cover.png");
+
+// Or pass a readable binary stream with optional filename and contentType
+import { createReadStream } from "node:fs";
+
+const stream = createReadStream("cover.png");
+await client.assets.upload(stream, {
+  filename: "cover.png",
+  contentType: "image/png",
+});
+```
+
+`assets.upload(file, options?)` accepts a path string, a `file:` URL (`URL`), or a readable binary Node stream (`Readable`). A path or URL is read once in binary mode and its handle is closed by the SDK. A caller stream is read once to the end and left open by the SDK (not closed or rewound); close it yourself if needed. The default filename is the path basename, or the basename of a stream's `.path` when it is a nonempty string, otherwise `upload`; the default content type is `application/octet-stream`. Multipart headers sanitise CR/LF, quotes (`%22`) and backslashes (`%5C`); the multipart body is built once and reused on safe retries.
+
+The API accepts JPEG, PNG, GIF and WebP files up to 5 MB and sniffs content; an oversized file returns HTTP 413 as plain `ApiError`, and empty or unsupported files return 422. Uploads are POSTs and are not retried after a 503 or read timeout; 429 and pre-connection failures still follow [Retries](#retries). Assets are API key only.
+
+## News
+
+```js
+// News centers
+await client.newsCenters.list();
+await client.newsCenters.find(1);
+
+// News items in a news center
+await client.newsItems.list(1, { status: "live" });
+await client.newsItems.find(1, 4);
+// cover_image_url can be an assets.upload url
+await client.newsItems.create(1, {
+  author_id: 9,
+  status: "draft",
+  translations: { en: { title: "New reports", content: "<p>…</p>" } },
+});
+await client.newsItems.update(1, 4, {
+  translations: { en: { title: "Updated reports" } },
+});
+await client.newsItems.delete(1, 4);
+```
+
+News centers are not paginated. News item status transitions are server-validated (`draft`, `live`, `paused`); for example `draft` to `paused` returns 422 and a live or paused item cannot return to draft. `translations` updates create or update locale translations; setting a non-default locale value to `null` deletes that translation (the default locale cannot be deleted). `cover_image_url` must be a URL returned by `assets.upload` for a JPEG, PNG or GIF asset. Deletes return the whole `{ message }` body, and HTTP 200 error bodies raise `UnprocessableEntityError`. News operations are API key only.
+
+## Ecommerce
+
+```js
+// client.ecommerce groups the ecommerce resources. Stores are identified by the
+// store_id the API returns; customers, products, variants, categories and orders
+// by the IDs you send when you create them. Only stores can be listed, and only
+// carts can be deleted.
+const store = await client.ecommerce.stores.create({
+  name: "Acme Store",
+  domain: "https://shop.acme.com",
+  currency_code: "USD",
+});
+const storeId = store.store_id;
+await client.ecommerce.stores.list();
+await client.ecommerce.stores.find(storeId);
+await client.ecommerce.stores.update(storeId, { name: "Acme" });
+
+await client.ecommerce.customers.create(storeId, {
+  customer_id: "c1",
+  email_address: "ada@example.com",
+  first_name: "Ada",
+});
+await client.ecommerce.customers.find(storeId, "c1");
+await client.ecommerce.customers.update(storeId, "c1", { last_name: "Lovelace" });
+
+await client.ecommerce.categories.create(storeId, {
+  category_id: "cat1",
+  name: "Widgets",
+});
+await client.ecommerce.categories.find(storeId, "cat1");
+await client.ecommerce.categories.update(storeId, "cat1", { name: "Widgets and gadgets" });
+
+await client.ecommerce.products.create(storeId, {
+  product_id: "p1",
+  title: "Widget",
+  price: 1000,
+});
+await client.ecommerce.products.find(storeId, "p1");
+await client.ecommerce.products.update(storeId, "p1", { price: 1200 });
+
+await client.ecommerce.variants.create(storeId, "p1", {
+  product_variant_id: "v1",
+  title: "Large widget",
+  price: 1200,
+});
+await client.ecommerce.variants.find(storeId, "p1", "v1");
+await client.ecommerce.variants.update(storeId, "p1", "v1", { price: 1300 });
+
+const line_items = [
+  { product_id: "p1", product_variant_id: "v1", quantity: 1, price: 1200 },
+];
+
+// Create or replace the customer's active cart, then remove it
+await client.ecommerce.carts.create(storeId, "c1", {
+  currency_code: "USD",
+  order_total: 1200,
+  line_items,
+  checkout_url: "https://shop.acme.com/cart",
+});
+await client.ecommerce.carts.delete(storeId, "c1");
+
+// Orders need processed_at; updates must send line_items too
+await client.ecommerce.orders.create(storeId, {
+  order_id: "o1",
+  customer_id: "c1",
+  currency_code: "USD",
+  order_total: 1200,
+  financial_status: "pending",
+  processed_at: "2026-12-18T10:00:00",
+  line_items,
+});
+await client.ecommerce.orders.update(storeId, "o1", {
+  financial_status: "paid",
+  line_items,
+});
+```
+
+`client.ecommerce` is a namespace with seven resource readers: `stores`, `customers`, `orders`, `products`, `variants`, `categories` and `carts`. `ecommerce.stores` is the only ecommerce list method and its pages have empty metadata; only carts can be deleted, at `DELETE /ecommerce/stores/:store_id/customers/:customer_id/cart`. Store create-or-update matches an existing store by domain host; custom stores are supported, while existing WooCommerce stores return 422 because the SDK sends no WooCommerce header. `ecommerce.orders.update` requires `line_items` on every update and cannot change `customer_id` (enforced by the TypeScript types). Ecommerce operations are API key only.
+
+## Workspace
+
+```js
+const info = await client.tokenInfo();
+console.log(info.workspace_id);
+```
+
+`tokenInfo()` calls `GET /token/info` and returns the whole body without unwrapping it, including `workspace_id`, `token_type`, `expires_in` and any OAuth fields the server includes. The expected marker is `workspace_id`; an HTTP 200 body with `errors` but no `workspace_id` raises `UnprocessableEntityError` with status 200. Any valid token, including OAuth tokens and read-only API keys, can call `tokenInfo()`.
+
+## Pagination
+
+Every list method returns a `Page<T>` wrapping the records from **one page**. A page holds a snapshot of the records array and the pagination metadata from the response: the body's `pages` object when it is an object, otherwise the body's `page` object, otherwise `{}`. The metadata key difference (`pages` vs `page`) is handled transparently. Unpaginated endpoints still return a `Page` with `pages` as `{}` and `hasNextPage()` returning `false` (subscription types, teams, teammates, company properties, `contacts.companies`, pipelines/stages, news centers and ecommerce stores).
+
+```js
+const page = await client.contacts.list({ per_page: 2 });
+
+for (const contact of page) {          // synchronous, current page only
+  console.log(contact.email);
+}
+page.length;                           // number of records on this page
+page.records;                          // copy of the records array
+page.pages;                            // copy of the pagination metadata object
+page.hasNextPage();                    // true only when pages.next is a non-empty string
+const nextPage = await page.nextPage(); // another Page, or null when there is no next link
+
+// Lazily iterate every page (follows pages.next until there is no next page)
+for await (const contact of page.autoPagingIter()) {
+  console.log(contact.email);
+}
+```
+
+- `records`, `pages`, `length`, synchronous iteration (`for...of`, spread, `Array.from`) and `hasNextPage()` never perform network I/O.
+- `nextPage()` fetches exactly one page when metadata `next` is a non-empty string and resolves to a new `Page` of the same type with the same records key, request method and body; otherwise it resolves to `null`.
+- `autoPagingIter()` starts with the current page's records and lazily fetches subsequent pages only as iteration advances. It stops when there is no next link or when a next link repeats an earlier link in the chain. Stopping or breaking out of the loop does not prefetch.
+- Page representations report only size and next-link presence (`Page(size=1, next_page=true)`), not records or credentials.
+- The client follows only `pages.next`. Links may be relative or absolute `http`/`https` links; only the link's path and query are requested against the configured origin and base URL prefix, never the link's host, userinfo or scheme. The configured path prefix is preserved exactly once, and foreign-host or protocol-relative links cannot send the token elsewhere. Invalid, malformed or unsupported links (for example `mailto:` or `ftp:`) raise `GistError` (`Invalid pagination link`) before any request, without exposing credentials.
+- Following a page link uses the same retry, error, marker and parsing rules as direct calls; list page fetches expect the records key, so an HTTP 200 body with `errors` raises `UnprocessableEntityError`.
+
+### Conversations cursor
+
+`conversations.list` accepts `starting_after` for cursor pagination. Send the same `order` and `order_by` with every request; cursors only work with `order_by: "updated_at"` or `"created_at"`. When more rows exist, `pages` can include `starting_after` alongside `next`:
+
+```js
+let params = {
+  order: "asc",
+  order_by: "updated_at",
+  updated_since: 1_700_000_000,
+};
+while (true) {
+  const conversations = await client.conversations.list(params);
+  for (const conversation of conversations) {
+    console.log(conversation.id);
+  }
+
+  const cursor = conversations.pages.starting_after;
+  if (typeof cursor !== "string" || cursor === "") break;
+  params = { ...params, starting_after: cursor };
+}
+```
+
+`nextPage()` and `autoPagingIter()` also work for conversations because they follow the `pages.next` link, which already carries the cursor and filters. Invalid or mismatched cursor queries return HTTP 400 `BadRequestError` with the server message. `conversations.search` preserves its POST body across pages; see [Search](#search). The `articles.search` link warning in [Articles and collections](#articles-and-collections) applies to `nextPage()` and `autoPagingIter()` for article search.
+
+## Errors
+
+All SDK errors inherit from `GistError`, which extends the native `Error`. Local argument and option misuse raises native `TypeError` or `RangeError` and is not a `GistError`.
+
+| Class | HTTP status | Notes |
+| --- | --- | --- |
+| `GistError` | — | Base class for all SDK errors. |
+| `ConnectionError` | — | Timeouts, refused connections, DNS and TLS failures; the original error is available as `cause` and its message includes the underlying error. |
+| `ApiError` | any non-2xx, 2xx invalid JSON or 2xx error body | Base API error class; statuses not mapped below (including 409, 413 and 3xx redirects) raise it directly. Exposes `status`, `headers` (lowercase keys), `body` (raw response string), `errors` (object entries only), `code` and `message`. |
+| `BadRequestError` | 400 | |
+| `AuthenticationError` | 401 | Invalid token, or an OAuth token on a resource it cannot access. |
+| `PermissionError` | 403 | Also raised when a read-only API key attempts a write other than `conversations.search`. |
+| `NotFoundError` | 404 | |
+| `UnprocessableEntityError` | 422, or 2xx with `errors` | Also raised when a 2xx response has an `errors` body and lacks the operation's expected record, list or marker key; `status` retains the actual 2xx status (usually 200). |
+| `RateLimitError` | 429 | Adds `limit` (base-10 integer or `null`) from `x-ratelimit-limit` and `resetAt` (`Date` or `null`) from `x-ratelimit-reset` epoch seconds. |
+| `ServerError` | any 5xx | |
+
+Some API failures arrive as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record, list key or marker and does not find it, the client raises `UnprocessableEntityError` whose message is extracted from the body, or `The API returned errors with HTTP <status>` when no usable text exists. Presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`contacts.batchStatus`, `subscriptionTypes.subscribe`, `subscriptionTypes.unsubscribe`, `forms.subscribe`, `campaigns.subscribe`, `campaigns.unsubscribe`) return such bodies unchanged. Whole-body marker operations (`client.tokenInfo` expects `workspace_id`, `contacts.batchCreate` expects `batch_id`, and deletes of articles, collections and news items expect `message`) raise `UnprocessableEntityError` in the same way.
+
+Error messages use the first structured `errors` object's `code` and non-empty `message`, then the first usable string when there are no object entries, then top-level `message`, top-level `error`, and finally `HTTP <status>` (or `The API returned errors with HTTP <status>` for 2xx error bodies). `headers` keys are lowercase. Non-JSON error bodies preserve the raw `body` and fallback status message. Invalid UTF-8 is scrubbed with replacement. An empty 2xx response returns `null` before list wrapping (a list method returns an empty page); invalid nonempty JSON in a 2xx response raises plain `ApiError` with message `Invalid JSON in response (HTTP <status>)` and is not retried. Non-object 2xx JSON is returned unchanged or wraps as an empty page, never causing field access errors.
+
+```js
+import {
+  ApiError,
+  ConnectionError,
+  NotFoundError,
+  RateLimitError,
+} from "@gistplatform/gist-api";
+
+try {
+  await client.contacts.find(42);
+} catch (error) {
+  if (error instanceof NotFoundError) {
+    console.log(`Contact not found (HTTP ${error.status}): ${error.message}`);
+  } else if (error instanceof RateLimitError) {
+    console.log(
+      `Rate limited; limit=${error.limit} resetAt=${error.resetAt?.toISOString()}`,
+    );
+  } else if (error instanceof ApiError) {
+    console.log(`API error (HTTP ${error.status}): ${error.message} code=${error.code}`);
+  } else if (error instanceof ConnectionError) {
+    console.log(`Could not reach Gist: ${error.message}`, error.cause);
+  } else {
+    throw error;
+  }
+}
+```
+
+Invalid arguments, invalid identifiers, missing parent IDs, invalid lookup combinations and invalid client options raise native `TypeError` or `RangeError` before any request is sent. Errors never include request authorization headers or token values.
+
+## Retries
+
+The client makes up to `maxRetries` extra attempts (default `2`; `0` disables retries). All retry reasons in one call share a single attempt budget, so a call makes at most `maxRetries + 1` total attempts. After the last attempt the final error is raised (`ApiError` subclass or `ConnectionError`). Hidden transport retries are disabled because each request uses built-in `node:http`/`node:https` with a fresh connection.
+
+- **429 on any method** waits until the `X-RateLimit-Reset` header timestamp when it is in the future, capped at 10 seconds; when the header is absent, invalid or in the past, it uses the exponential fallback (1 second, 2 seconds, 4, 8, then capped at 10 seconds). Rate-limited requests do not execute in the app, so writes are safe to retry.
+- **Connection never established** (connection open timeout, refused connection, DNS failure, host unreachable during connect) on any method retries with backoff `0.5 s × 2^attempt` multiplied by `1 + jitter` where jitter is uniform in `[0, 0.25]`, capped at 10 seconds (attempt 0 is 0.5–0.625 s, then 1–1.25 s, and so on).
+- **GET only** retries failures after the connection is open (read timeouts, connection resets, malformed or truncated responses, closed connections without a valid response, post-connect TLS errors) and HTTP `502`, `503` or `504` responses, with the same exponential backoff and cap.
+- **TLS handshake or certificate verification failures while connecting** (for example a certificate that fails verification) are never retried.
+- **POST, PATCH and DELETE are never retried** after the request may have reached the server: read timeouts, resets, lost responses and HTTP `502`, `503` or `504` raise immediately (a POST that gets 503 makes exactly one request, including uploads). `500` and other 4xx responses are never retried (except 429); neither are 2xx invalid JSON or 2xx error bodies, or 3xx responses.
+
+Timeouts use the configured `openTimeout` and `readTimeout`.
+
+## Concurrency
+
+One `GistClient` can be shared across concurrent async calls in a server process. Resource readers are built once per client and return the same objects on every access, requests hold no shared mutable per-request state, and each call is independent. Tokens and configuration are isolated per client instance. Concurrent calls use independent connections (there is no connection pooling), and no per-call state leaks between credentials or clients.
+
+Create a separate client per workspace or credential where isolation matters, and one client per `worker_threads` worker (do not transfer or share a client object between workers). Caller input objects and arrays are copied or left untouched; exception: a caller-owned readable stream passed to `assets.upload` is read once to the end and remains open under the caller's control. Tune `maxRetries` and timeouts per client if different workloads need different bounds.
+
+## TypeScript and module formats
+
+The package ships strict TypeScript declarations and dual ESM/CommonJS builds:
+
+- `import { GistClient } from "@gistplatform/gist-api"` loads the ESM build with its `.d.ts`.
+- `require("@gistplatform/gist-api")` loads the CommonJS build with its `.d.ts`.
+- Both entry points expose the same named runtime exports: `GistClient`, `Page`, `GistError`, `ConnectionError`, `ApiError`, `BadRequestError`, `AuthenticationError`, `PermissionError`, `NotFoundError`, `UnprocessableEntityError`, `RateLimitError`, `ServerError` and `DEFAULT_BASE_URL`.
+- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
+
+```ts
+import {
+  GistClient,
+  type Contact,
+  type ContactCreateInput,
+  type Page,
+} from "@gistplatform/gist-api";
+
+const client = new GistClient({ accessToken: "server-side-token" });
+
+const input: ContactCreateInput = {
+  email: "ada@example.com",
+  name: "Ada Lovelace",
+};
+const created: Contact = await client.contacts.create(input);
+const contacts: Page<Contact> = await client.contacts.list({ status: "active" });
+
+const email: string | null | undefined = created.email;
+const extension: unknown = created.custom_server_field;
+void contacts;
+void email;
+void extension;
+```
+
+Types check known request fields and known response fields, including optionality, nullability, nested shapes and list element types; unknown extension fields are typed as `unknown` and preserved at runtime. Inputs and results use one object per request/response, with `...spread` for caller-side merging. No transpiler is required for runtime code.
+
+Node.js 22 and later is supported, tested in CI on Node 22, 24 and 26. This package is for server-side Node.js; browser and edge runtime support are out of scope.
+
+## Development
+
+```sh
+npm ci
+npm run build
+npm run verify
+npm test
+npm run parity
+npm run typecheck
+npm pack --dry-run --ignore-scripts
+```
+
+`npm run verify` runs strict TypeScript typechecking, builds ESM and CommonJS output, runs the offline parity check, and verifies packed consumers. The consumer verifier packs a tarball with lifecycle scripts disabled, checks the published file allowlist and package metadata, installs it offline twice with scripts disabled in isolated ESM and CommonJS consumer projects, runs their runtime fixtures and strict TypeScript fixtures, and confirms the package has no runtime dependencies and that both module formats expose the same named API with correct error class identity within each format.
+
+`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (130 operations and 442 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
+
+The live smoke script (`npm run smoke`) is a manual check only and is never run by tests or CI. It writes live data across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records the API cannot delete), so run it only against an authorized test workspace:
+
+```sh
+GIST_API_KEY=your-test-workspace-key npm run smoke
+```
+
+Load only the authorized test workspace credential into `GIST_API_KEY` for that process; never use a production workspace key. The script calls `tokenInfo()` first and aborts before any write unless the workspace guard matches the authorized test workspace. Record counts, record IDs and skip reasons without printing credentials or raw customer payloads, and require zero failures. The only allowed skips are the explained API defects (`collections.update` until external-api #97 is fixed, and absent data prerequisites); a failed setup or teammate HTTP 500 (#111) is a failure.
+
+Keep credentials, dependencies and build output untracked. Build output lives in `dist/` and tarballs are ignored.
+
+## Releasing
+
+1. Update the version in `package.json` and `src/version.ts` to the same semver, and add a matching dated section at the top of `CHANGELOG.md`, for example `## 1.0.1 (2026-12-19)`. Undated, `(unreleased)`, empty, duplicate or mismatched sections are rejected.
+2. Merge the change to the default branch (`main`).
+3. The owner pushes a matching tag (`vX.Y.Z`), for example `git tag v1.0.1 && git push origin v1.0.1`. Never push, tag or publish without the owner's explicit authorization.
+
+The `.github/workflows/release.yml` workflow triggers only on `v*` tags. Its guard job requires the exact tag to match the `package.json` version and `src/version.ts`, requires a single matching dated changelog section (and extracts only that section as release notes), and requires the tag commit to be on `main`. The verify job runs `npm ci` and `npm run verify` on Node 22, 24 and 26. The build job packs the verified package with lifecycle scripts disabled, inspects the tarball metadata and allowlisted contents (only `package.json`, built `dist/`, `README.md`, `CHANGELOG.md` and `LICENSE`; no tests, scripts, sources, secrets or workspace files), and uploads the inspected tarball artifact. The publish job publishes that inspected tarball to the public npm registry using npm trusted publishing (OIDC, with `id-token: write`; no long-lived npm token is stored) and least permissions. The final job creates the GitHub release from the matching changelog entry with `--verify-tag`.
+
+One-time owner setup: on npmjs.com add a trusted publisher for the `@gistplatform/gist-api` package with GitHub organization `gistplatform`, repository `gist-api-node`, workflow `release.yml` (exact, case-sensitive) and no environment, and enable **Allow npm publish** (trusted publishers may default to staged publishing only). Keep npm tokens disabled or require two-factor authentication. The workflow checks that npm is 11.5.1 or newer, which trusted publishing needs. If npm requires the package to exist before a trusted publisher can be added, the owner publishes `1.0.0` once by hand before enabling trusted publishing for later tags; no npm token is stored in GitHub.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
