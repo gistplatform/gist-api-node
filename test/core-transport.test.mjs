@@ -814,3 +814,11 @@ test("CORE-130 timeout is wrapped as ConnectionError with cause", async (t) => {
   assert.equal(pauses.length, 2);
   assert.equal(mock.requests.length, 3);
 });
+
+test("attribute merging preserves arbitrary JSON property names as own values", async () => {
+  const { mergeAttributes } = await import("../dist/esm/helpers.js");
+  const attrs = JSON.parse('{"__proto__":{"id":2},"constructor":"custom"}');
+  const result = mergeAttributes(attrs);
+  assert.deepEqual(result, attrs);
+  assert.equal(result.id, undefined);
+});

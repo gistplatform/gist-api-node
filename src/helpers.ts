@@ -171,20 +171,9 @@ export function mergeAttributes(
   attrs?: Record<string, unknown>,
   overrides?: Record<string, unknown>,
 ): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  if (attrs !== undefined) {
-    assertAttributeMap(attrs, "attributes");
-    for (const key of Object.keys(attrs)) {
-      result[String(key)] = attrs[key];
-    }
-  }
-  if (overrides !== undefined) {
-    assertAttributeMap(overrides, "attributes");
-    for (const key of Object.keys(overrides)) {
-      result[String(key)] = overrides[key];
-    }
-  }
-  return result;
+  if (attrs !== undefined) assertAttributeMap(attrs, "attributes");
+  if (overrides !== undefined) assertAttributeMap(overrides, "attributes");
+  return { ...attrs, ...overrides };
 }
 
 export function mergeForced(

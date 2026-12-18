@@ -317,6 +317,7 @@ export function discoverOperationsOnClient(client) {
   };
 
   for (const member of publicMembers(client)) {
+    if (member.name === "toString") continue;
     const value = readMember(client, member);
     const nodePath = `client.${member.name}`;
     if (typeof value === 'function') {

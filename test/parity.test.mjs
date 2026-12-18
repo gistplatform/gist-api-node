@@ -274,6 +274,7 @@ function buildSyntheticClient(operations, options = {}) {
       return 'https://api.getgist.com';
     }
 
+    toString() { return "FakeClient"; }
     _privateHelper() {}
   }
   for (const methodName of clientMethods) {
