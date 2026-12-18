@@ -1,0 +1,58 @@
+{
+  "name": "@gistplatform/gist-api",
+  "version": "1.0.0",
+  "description": "Official Node.js client for the Gist REST API",
+  "keywords": [
+    "gist",
+    "getgist",
+    "api",
+    "client",
+    "sdk"
+  ],
+  "homepage": "https://github.com/gistplatform/gist-api-node#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gistplatform/gist-api-node.git"
+  },
+  "bugs": "https://github.com/gistplatform/gist-api-node/issues",
+  "author": "Gist",
+  "license": "MIT",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/cjs/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --test",
+    "parity": "node scripts/parity.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "verify": "npm run typecheck && npm test && npm run parity"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^6.0.3"
+  }
+}
