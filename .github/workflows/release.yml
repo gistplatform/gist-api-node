@@ -53,9 +53,9 @@ jobs:
           const version = manifest.version;
           if (
             typeof version !== "string" ||
-            !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version)
+            !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version)
           ) {
-            fail("package.json version must be a semver string.");
+            fail("package.json version must be a stable major.minor.patch version.");
           }
           if (tag !== `v${version}`) {
             fail(`Tag ${JSON.stringify(tag)} does not match package.json version v${version}.`);
@@ -348,6 +348,8 @@ jobs:
             `PACKED TARBALL OK: ${tarball}; files=${expectedFiles.length}; docs=${documented.join(",")}`,
           );
           NODE
+      - name: Test the inspected archive in both module formats
+        run: node scripts/verify-consumers.mjs --tarball ./packed/*.tgz
       - uses: actions/upload-artifact@v7
         with:
           name: package-tarball
@@ -400,7 +402,7 @@ jobs:
           }
           execFileSync(
             "npm",
-            ["publish", `package-tarball/${files[0]}`, "--access", "public"],
+            ["publish", `./package-tarball/${files[0]}`, "--access", "public"],
             { stdio: "inherit" },
           );
           NODE

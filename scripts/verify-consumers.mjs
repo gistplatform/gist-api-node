@@ -351,6 +351,24 @@ function verifyConsumer({
   return `${format}: runtime + strict types ok`;
 }
 
+function checkConsumers(tarballPath, manifest) {
+  const tscPath = localTypeScriptBin();
+  const tempRoot = mkdtempSync(join(tmpdir(), "gist-api-node-install-"));
+  try {
+    return CONSUMERS.map((consumer) =>
+      verifyConsumer({
+        ...consumer,
+        tarballPath,
+        expectedManifest: manifest,
+        tempRoot,
+        tscPath,
+      }),
+    );
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+}
+
 export function verifyPackedConsumers(options = {}) {
   const root = options.root ?? ROOT;
   const manifestPath = join(root, "package.json");
@@ -365,7 +383,6 @@ export function verifyPackedConsumers(options = {}) {
     (file) => `dist/${file}`,
   );
   const presentDocs = DOC_FILES.filter((file) => existsSync(join(root, file)));
-  const tscPath = localTypeScriptBin();
   const tempRoot = mkdtempSync(join(tmpdir(), "gist-api-node-verify-"));
   const packDir = join(tempRoot, "pack");
   mkdirSync(packDir);
@@ -407,15 +424,7 @@ export function verifyPackedConsumers(options = {}) {
       throw new Error("npm pack name or version differs from package.json");
     }
 
-    const consumerResults = CONSUMERS.map((consumer) =>
-      verifyConsumer({
-        ...consumer,
-        tarballPath,
-        expectedManifest: manifest,
-        tempRoot,
-        tscPath,
-      }),
-    );
+    const consumerResults = checkConsumers(tarballPath, manifest);
     return {
       tarball: packed.filename,
       files: packedFiles.length,
@@ -429,6 +438,14 @@ export function verifyPackedConsumers(options = {}) {
 
 async function main() {
   try {
+    if (process.argv[2] === "--tarball") {
+      if (process.argv.length !== 4) throw new Error("Expected one tarball path");
+      const archive = resolve(process.argv[3]);
+      const manifest = readManifest(join(ROOT, "package.json"));
+      validatePackageManifest(manifest);
+      console.log(checkConsumers(archive, manifest).join("; "));
+      return 0;
+    }
     const result = verifyPackedConsumers();
     console.log(
       `PACKED CONSUMERS OK: tarball=${result.tarball}; files=${result.files}; docs=${result.docs.join(",") || "none"}; ${result.consumers.join("; ")}`,
