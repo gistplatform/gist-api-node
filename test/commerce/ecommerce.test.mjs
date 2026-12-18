@@ -797,7 +797,7 @@ test("ecommerce.categories.update patches exact body and validates store_id and 
   assert.equal(mock.unexpected.length, 0);
 });
 
-test("ecommerce.carts.create posts exact body, validates ids, encodes path and raises on a 200 errors body RES-197 RES-198 RES-199 [op:ecommerce.carts.create]", async (t) => {
+test("ecommerce.carts.create posts exact body, validates ids and encodes path RES-197 RES-198 RES-199 [op:ecommerce.carts.create]", async (t) => {
   const mock = createMockHttp(t);
   mock.on("POST", "/ecommerce/stores/1/customers/2/cart", {
     status: 201,
@@ -906,4 +906,15 @@ test("ecommerce.carts.delete deletes bodyless, validates ids and raises on a 200
   assert.equal(mock.requests.length, 2);
   assertBodyless(mock.requests[1], "DELETE", "/ecommerce/stores/1/customers/2/cart");
   assert.equal(mock.unexpected.length, 0);
+});
+
+test("cart creation rejects an HTTP 200 error response without retrying", async (t) => {
+  const mock = createMockHttp(t);
+  mock.on("POST", "/ecommerce/stores/store/customers/customer/cart", {
+    status: 200, body: { errors: ["x"] },
+  });
+  const attrs = { order_total: 10, line_items: [{ product_id: "p", quantity: 2, price: 5 }] };
+  await assertUnprocessable200(() => newClient().ecommerce.carts.create("store", "customer", attrs));
+  assert.equal(mock.requests.length, 1);
+  assertJsonRequest(mock.requests[0], "POST", "/ecommerce/stores/store/customers/customer/cart", attrs);
 });

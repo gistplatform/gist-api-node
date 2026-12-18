@@ -190,12 +190,10 @@ export interface EcommerceOrderCreateParams extends EcommerceOrderAttributes {
   line_items: EcommerceLineItem[];
 }
 
-export type EcommerceOrderUpdateParams = Omit<
-  EcommerceOrderAttributes,
-  "customer_id"
-> & {
+export interface EcommerceOrderUpdateParams extends EcommerceOrderAttributes {
+  customer_id?: never;
   line_items: EcommerceLineItem[];
-};
+}
 
 export interface EcommerceOrders {
   create(
