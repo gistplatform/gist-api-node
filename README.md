@@ -86,7 +86,7 @@ Resource methods return plain objects with string keys and the API's field names
 
 Methods that take attributes accept one plain object with the API's field names, including unknown custom keys. TypeScript types known request fields and known response fields; unknown extension keys are typed as `unknown`. Results are never coerced into models. Locally created copies mean caller objects, arrays and nested values are never mutated, including when a method forces a field such as `assignee_id: null` or `untag: true`.
 
-SDK-owned members use camelCase (`contactNotes`, `subscriptionTypes`, `conversations.findBy` style names, `batchCreate`, `tagContacts`, `newsCenters`, `ecommerce.stores`). API request and response fields keep their original spelling (`per_page`, `user_id`, `first_name`, `from`, `custom_properties`). `from` is an ordinary property name in JavaScript, so conversation sender and actor objects use `{ from: ... }` directly.
+SDK-owned members use camelCase (`contactNotes`, `subscriptionTypes`, `contacts.findBy`, `batchCreate`, `tagContacts`, `newsCenters`, `ecommerce.stores`). API request and response fields keep their original spelling (`per_page`, `user_id`, `first_name`, `from`, `custom_properties`). `from` is an ordinary property name in JavaScript, so conversation sender and actor objects use `{ from: ... }` directly.
 
 ## Configuration
 
@@ -145,7 +145,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `client.tokenInfo` | Yes, with any valid token |
 | Everything else: `contacts.batchStatus`, `contacts.companies`, `contacts.addCompany`, `contacts.removeCompany`, `events.track`, subscription types, segments, forms, campaigns, companies, company properties, contact notes, company notes, pipelines, stages, deals, articles, collections, assets, news centers, news items and ecommerce | No: API key only |
 
-The workspace is determined by the credential; there is no public workspace ID or secret query/path parameter. You do not need to implement OAuth authorization or refresh flows; the client only sends the bearer token.
+The credential selects the workspace. If you use OAuth, your application handles authorization and token refresh. The SDK sends the access token you provide.
 
 The API rate limit is 100 requests per 10 seconds per workspace. Requests over the limit return HTTP 429 (`RateLimitError`); the client retries them as described under [Retries](#retries).
 
@@ -215,7 +215,7 @@ await client.conversations.list({
   order_by: "updated_at",
   updated_since: 1_700_000_000,
 });
-await client.conversations.list({ starting_after: "opaque-cursor" });
+await client.conversations.list({ order_by: "updated_at", order: "asc", starting_after: "opaque-cursor" });
 
 // Find, create and delete
 const conversationId = 101;
@@ -620,7 +620,7 @@ await client.assets.upload(stream, {
 });
 ```
 
-`assets.upload(file, options?)` accepts a path string, a `file:` URL (`URL`), or a readable binary Node stream (`Readable`). A path or URL is read once in binary mode and its handle is closed by the SDK. A caller stream is read once to the end and left open by the SDK (not closed or rewound); close it yourself if needed. The default filename is the path basename, or the basename of a stream's `.path` when it is a nonempty string, otherwise `upload`; the default content type is `application/octet-stream`. Multipart headers sanitise CR/LF, quotes (`%22`) and backslashes (`%5C`); the multipart body is built once and reused on safe retries.
+`assets.upload(file, options?)` accepts a path string, a `file:` URL (`URL`), or a readable binary Node stream (`Readable`). A path or URL is read once in binary mode and its handle is closed by the SDK. The SDK reads a supplied stream once without explicitly closing or rewinding it. The stream’s own auto-close settings still apply. The default filename is the path basename, or the basename of a stream's `.path` when it is a nonempty string, otherwise `upload`; the default content type is `application/octet-stream`. Multipart headers sanitise CR/LF, quotes (`%22`) and backslashes (`%5C`); the multipart body is built once and reused on safe retries.
 
 The API accepts JPEG, PNG, GIF and WebP files up to 5 MB and sniffs content; an oversized file returns HTTP 413 as plain `ApiError`, and empty or unsupported files return 422. Uploads are POSTs and are not retried after a 503 or read timeout; 429 and pre-connection failures still follow [Retries](#retries). Assets are API key only.
 
@@ -770,20 +770,21 @@ for await (const contact of page.autoPagingIter()) {
 `conversations.list` accepts `starting_after` for cursor pagination. Send the same `order` and `order_by` with every request; cursors only work with `order_by: "updated_at"` or `"created_at"`. When more rows exist, `pages` can include `starting_after` alongside `next`:
 
 ```js
-let params = {
-  order: "asc",
-  order_by: "updated_at",
-  updated_since: 1_700_000_000,
-};
+let starting_after;
 while (true) {
-  const conversations = await client.conversations.list(params);
+  const conversations = await client.conversations.list({
+    order: "asc",
+    order_by: "updated_at",
+    updated_since: 1_700_000_000,
+    starting_after,
+  });
   for (const conversation of conversations) {
     console.log(conversation.id);
   }
 
   const cursor = conversations.pages.starting_after;
   if (typeof cursor !== "string" || cursor === "") break;
-  params = { ...params, starting_after: cursor };
+  starting_after = cursor;
 }
 ```
 

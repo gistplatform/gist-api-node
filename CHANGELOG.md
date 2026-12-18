@@ -4,7 +4,7 @@
 
 ### Added
 
-- Official Node.js 22+ client for the Gist REST API, published as `@gistplatform/gist-api`, with ESM and CommonJS builds, strict TypeScript declarations, and zero runtime dependencies.
+- Official Node.js 22+ client for the Gist REST API, packaged as `@gistplatform/gist-api`, with ESM and CommonJS builds, strict TypeScript declarations, and zero runtime dependencies.
 - Complete coverage of all 130 public API operations: contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, assets, news centers, news items, and ecommerce.
 - Promise-based `GistClient` with camelCase SDK members, positional parent-first IDs, plain response objects that preserve unknown keys, and typed request and result declarations for every resource.
 - `Page<T>` objects with one-page synchronous iteration, `records`, `length`, `pages`, `hasNextPage()`, explicit `nextPage()`, and lazy `autoPagingIter()`, including repeated-link protection and safe link resolution against the configured base URL.
