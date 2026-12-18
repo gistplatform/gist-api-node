@@ -967,7 +967,7 @@ export class Smoke {
 
   async checkEcommerceCustomer(storeId) {
     const customerId = this._name("customer");
-    const email = `${this._name("customer")}@example.com`;
+    const email = `${customerId}@mailinator.com`;
     const created = await this.step("ecommerce.customers.create", () =>
       this.client.ecommerce.customers.create(storeId, {
         customer_id: customerId,

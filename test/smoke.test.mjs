@@ -847,15 +847,19 @@ test("full smoke lifecycle reports safe counts, ids and skips", async (t) => {
       )
       .map((request) => request.body),
   ).toString("utf8");
-  assert.ok(!bodyText.toLowerCase().includes("mailinator"));
+  const customerPost = mainRequests.find(
+    (request) => request.method === "POST" && request.path === "/ecommerce/stores/store-1/customers",
+  );
+  assert.ok(customerPost);
   assert.ok(!bodyText.includes("gist-api-smoke"));
   for (const request of mainRequests) {
     const decodedPath = decodeURIComponent(request.path);
     for (const text of [request.body.toString("utf8"), decodedPath]) {
       for (const email of text.match(/[\w.+-]+@[\w.-]+/g) ?? []) {
         assert.ok(
-          email.endsWith("@example.com"),
-          `non-example email: ${email}`,
+          email.endsWith("@example.com") ||
+            (request === customerPost && email === body(customerPost).email_address),
+          `unexpected email: ${email}`,
         );
       }
     }
@@ -872,6 +876,7 @@ test("full smoke lifecycle reports safe counts, ids and skips", async (t) => {
     );
   assert.ok(emailMatch, `unexpected contact email: ${firstContact.email}`);
   const runId = emailMatch[1];
+  assert.equal(body(customerPost).email_address, `t3test-node-${runId}-customer@mailinator.com`);
   assert.equal(firstContact.name, `t3test-node-${runId}-contact`);
   assert.equal(
     body(contactPosts[1]).name,
@@ -936,6 +941,7 @@ test("full smoke lifecycle reports safe counts, ids and skips", async (t) => {
   const combined = out + err;
   assertNoLeak(combined, [
     "@example.com",
+    "@mailinator.com",
     "Invalid token",
     "Contact not found",
     "wrong",

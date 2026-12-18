@@ -924,6 +924,8 @@ GIST_API_KEY=your-test-workspace-key npm run smoke
 
 Load only the authorized test workspace credential into `GIST_API_KEY` for that process; never use a production workspace key. The script calls `tokenInfo()` first and aborts before any write unless the workspace guard matches the authorized test workspace. Record counts, record IDs and skip reasons without printing credentials or raw customer payloads, and require zero failures. The only allowed skips are the explained API defects (`collections.update` until external-api #97 is fixed, and absent data prerequisites); a failed setup or teammate HTTP 500 (#111) is a failure.
 
+The ecommerce customer uses a unique `@mailinator.com` address because the API checks the email domain and rejects `example.com`. Mailinator inboxes are public. Use only synthetic data. Other generated addresses use `example.com`.
+
 Keep credentials, dependencies and build output untracked. Build output lives in `dist/` and tarballs are ignored.
 
 ## Releasing
