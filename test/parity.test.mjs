@@ -1051,26 +1051,6 @@ test('CLI usage and missing built package fail clearly', () => {
   );
 });
 
-test('discovery ignores non-resource client objects when resource groups are scoped', () => {
-  const inventory = loadInventory();
-  const client = buildSyntheticClient(inventory.operations);
-  client.transport = { send() {}, request() {} };
-  const resourceGroups = new Set(
-    inventory.operations
-      .map((operation) => toNodePath(operation).split('.')[0])
-      .filter((name) => name !== 'client'),
-  );
-
-  const discovered = discoverOperationsOnClient(client, { resourceGroups });
-
-  assert.deepEqual(
-    Object.keys(discovered).sort(),
-    [...inventory.operations].sort(),
-  );
-  assert.equal(discovered['transport.send'], undefined);
-  assert.doesNotThrow(() => validateDiscovery(inventory, discovered));
-});
-
 test('operation names map to lower camel case Node paths', () => {
   const expected = new Map([
     ['client.token_info', 'client.tokenInfo'],
@@ -1102,4 +1082,30 @@ test('operation names map to lower camel case Node paths', () => {
     assert.doesNotMatch(nodePath, /_/);
     assert.equal(nodePath.split('.').length, operation.split('.').length);
   }
+});
+
+test('CLI rejects methods under an unlisted resource', () => {
+  const inventory = loadInventory();
+  withCliFixture(inventory, { packageOperations: [...inventory.operations, 'unlisted.list'] }, (dir) => {
+    const result = runCli(dir);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /unexpected operations: unlisted\.list/);
+  });
+});
+
+test('a snake_case method cannot stand in for a camelCase method', () => {
+  assert.throws(
+    () => discoverOperationsOnClient({ contacts: { find_by() {} } }),
+    /expected contacts\.findBy/,
+  );
+});
+
+test('one operation cannot have two canonical test mappings', () => {
+  assert.throws(
+    () => analyzeTests({ operations: ['contacts.list'], cases: [] }, [
+      leafResult('first [op:contacts.list]'),
+      leafResult('second [op:contacts.list]'),
+    ]),
+    /duplicate operation mapping contacts\.list/,
+  );
 });

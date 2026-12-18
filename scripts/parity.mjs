@@ -272,11 +272,10 @@ function referenceFor(object, member, nodePath) {
   return nodePath;
 }
 
-export function discoverOperationsOnClient(client, options = {}) {
+export function discoverOperationsOnClient(client) {
   if (client === null || typeof client !== 'object') {
     throw new ParityError('client instance is not an object');
   }
-  const { resourceGroups = null } = options;
 
   const discovered = Object.create(null);
   const record = (nodePath, reference) => {
@@ -286,6 +285,9 @@ export function discoverOperationsOnClient(client, options = {}) {
       throw new ParityError(
         `duplicate public method mapping for ${canonical}: ${existing} and ${reference}`,
       );
+    }
+    if (nodePath !== toNodePath(canonical)) {
+      throw new ParityError(`invalid public method ${nodePath}: expected ${toNodePath(canonical)}`);
     }
     discovered[canonical] = reference;
   };
@@ -320,7 +322,6 @@ export function discoverOperationsOnClient(client, options = {}) {
     if (typeof value === 'function') {
       record(nodePath, referenceFor(client, member, nodePath));
     } else if (isTraversableObject(value)) {
-      if (resourceGroups !== null && !resourceGroups.has(member.name)) continue;
       inspectGroup(value, member.name, member.name === 'ecommerce');
     }
   }
@@ -593,6 +594,8 @@ export function analyzeTests(inventory, results) {
   for (const operation of inventory.operations) {
     if (operationTests.get(operation).length === 0) {
       errors.push(`uncovered operation: ${operation}`);
+    } else if (operationTests.get(operation).length > 1) {
+      errors.push(`duplicate operation mapping ${operation}: ${operationTests.get(operation).join(', ')}`);
     }
   }
   for (const caseId of inventory.cases) {
@@ -645,7 +648,7 @@ export function formatReport(inventory, discovered, coverage) {
   return lines.join('\n');
 }
 
-export async function discoverClientOperations(inventory = loadInventory()) {
+export async function discoverClientOperations() {
   let namespace;
   try {
     namespace = await import('@gistplatform/gist-api');
@@ -666,13 +669,8 @@ export async function discoverClientOperations(inventory = loadInventory()) {
       `cannot construct GistClient: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  const resourceGroups = new Set(
-    inventory.operations
-      .map((operation) => toNodePath(operation).split('.')[0])
-      .filter((name) => name !== 'client'),
-  );
   try {
-    return discoverOperationsOnClient(client, { resourceGroups });
+    return discoverOperationsOnClient(client);
   } catch (error) {
     if (error instanceof ParityError) throw error;
     throw new ParityError(
@@ -698,7 +696,7 @@ export async function runParity(options = {}) {
     collectResults,
     root = ROOT,
   } = options;
-  const discover = options.discover ?? (() => discoverClientOperations(inventory));
+  const discover = options.discover ?? discoverClientOperations;
 
   if (contractPath !== undefined && contractPath !== null) {
     const contractInventory = parseContract(readContractFile(contractPath));
