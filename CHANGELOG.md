@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 (2026-12-19)
+
+### Changed
+- Publish the SDK through GitHub Actions using npm trusted publishing. The public API is unchanged from 1.0.0.
+
 ## 1.0.0 (2026-12-19)
 
 ### Added
