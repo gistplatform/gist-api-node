@@ -1,0 +1,94 @@
+const assert = require("node:assert/strict");
+const api = require("@gistplatform/gist-api");
+const {
+  ApiError,
+  ConnectionError,
+  DEFAULT_BASE_URL,
+  GistClient,
+  GistError,
+  NotFoundError,
+  Page,
+  RateLimitError,
+  UnprocessableEntityError,
+} = api;
+
+const expectedExports = [
+  "ApiError",
+  "AuthenticationError",
+  "BadRequestError",
+  "ConnectionError",
+  "DEFAULT_BASE_URL",
+  "GistClient",
+  "GistError",
+  "NotFoundError",
+  "Page",
+  "PermissionError",
+  "RateLimitError",
+  "ServerError",
+  "UnprocessableEntityError",
+].sort();
+
+assert.deepEqual(Object.keys(api).sort(), expectedExports);
+assert.equal(api.createResources, undefined);
+assert.equal("createResources" in api, false);
+assert.equal(DEFAULT_BASE_URL, "https://api.getgist.com");
+assert.equal(typeof Page, "function");
+assert.equal(typeof GistClient, "function");
+
+const client = new GistClient({ accessToken: "tok" });
+assert.equal(client.baseUrl, "https://api.getgist.com");
+assert.equal(client.contacts, client.contacts);
+assert.equal(client.ecommerce.stores, client.ecommerce.stores);
+assert.equal(typeof client.contacts.findBy, "function");
+assert.equal(typeof client.ecommerce.orders.update, "function");
+
+const notFound = ApiError.fromResponse({
+  status: 404,
+  headers: { "X-Id": "1" },
+  body: JSON.stringify({
+    errors: [{ code: "not_found", message: "Missing" }],
+  }),
+});
+assert.ok(notFound instanceof NotFoundError);
+assert.ok(notFound instanceof ApiError);
+assert.ok(notFound instanceof GistError);
+assert.equal(notFound.status, 404);
+assert.equal(notFound.code, "not_found");
+assert.equal(notFound.message, "Missing");
+assert.deepEqual(notFound.headers, { "x-id": "1" });
+
+const directNotFound = new NotFoundError("missing", { status: 404 });
+assert.ok(directNotFound instanceof ApiError);
+assert.ok(directNotFound instanceof GistError);
+assert.equal(directNotFound.status, 404);
+
+const rateLimited = ApiError.fromResponse({
+  status: 429,
+  headers: {
+    "x-ratelimit-limit": "100",
+    "x-ratelimit-reset": "1800000000",
+  },
+  body: "",
+});
+assert.ok(rateLimited instanceof RateLimitError);
+assert.ok(rateLimited instanceof ApiError);
+assert.equal(rateLimited.limit, 100);
+assert.equal(rateLimited.resetAt.getTime(), 1800000000000);
+
+const unprocessable = ApiError.fromErrorBody({
+  status: 200,
+  headers: {},
+  body: JSON.stringify({ errors: ["x"] }),
+});
+assert.ok(unprocessable instanceof UnprocessableEntityError);
+assert.ok(unprocessable instanceof ApiError);
+assert.equal(unprocessable.status, 200);
+assert.equal(unprocessable.message, "x");
+
+const cause = new Error("socket closed");
+const connection = new ConnectionError("request error: socket closed", cause);
+assert.ok(connection instanceof GistError);
+assert.ok(!(connection instanceof ApiError));
+assert.equal(connection.cause, cause);
+
+console.log("cjs consumer ok");

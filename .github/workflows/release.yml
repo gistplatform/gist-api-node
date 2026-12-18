@@ -1,0 +1,425 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check the tag is on main
+        env:
+          TAG_SHA: ${{ github.sha }}
+        run: |
+          if ! git merge-base --is-ancestor "$TAG_SHA" origin/main; then
+            echo "::error::Tag ${GITHUB_REF_NAME} is not on main." >&2
+            exit 1
+          fi
+      - name: Check the tag, versions and dated changelog
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node <<'NODE'
+          const { readFileSync, writeFileSync } = require("node:fs");
+
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          const expectedName = "@gistplatform/gist-api";
+          const tag = process.env.RELEASE_TAG ?? "";
+          let manifest;
+          try {
+            manifest = JSON.parse(readFileSync("package.json", "utf8"));
+          } catch (error) {
+            fail(`Cannot read package.json: ${error.message}`);
+          }
+          if (manifest.name !== expectedName) {
+            fail(`package.json name must be ${expectedName}.`);
+          }
+          const version = manifest.version;
+          if (
+            typeof version !== "string" ||
+            !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version)
+          ) {
+            fail("package.json version must be a stable major.minor.patch version.");
+          }
+          if (tag !== `v${version}`) {
+            fail(`Tag ${JSON.stringify(tag)} does not match package.json version v${version}.`);
+          }
+          if (process.env.GITHUB_REF_TYPE && process.env.GITHUB_REF_TYPE !== "tag") {
+            fail("Release guard must run for a tag.");
+          }
+          if (process.env.GITHUB_REF && process.env.GITHUB_REF !== `refs/tags/${tag}`) {
+            fail("GITHUB_REF does not match the release tag.");
+          }
+
+          let versionSource;
+          try {
+            versionSource = readFileSync("src/version.ts", "utf8");
+          } catch (error) {
+            fail(`Cannot read src/version.ts: ${error.message}`);
+          }
+          const versionMatches = [
+            ...versionSource.matchAll(/^export const VERSION = "([^"]+)";\s*$/gm),
+          ];
+          if (versionMatches.length !== 1 || versionMatches[0][1] !== version) {
+            fail(`src/version.ts VERSION must match package.json version ${version}.`);
+          }
+
+          let changelog;
+          try {
+            changelog = readFileSync("CHANGELOG.md", "utf8");
+          } catch (error) {
+            fail(`Cannot read CHANGELOG.md: ${error.message}`);
+          }
+          const lines = changelog.split(/\r?\n/);
+          const prefix = `## ${version}`;
+          const versionHeadings = [];
+          for (let index = 0; index < lines.length; index += 1) {
+            const line = lines[index];
+            if (
+              line.startsWith(prefix) &&
+              (line.length === prefix.length || /[\s(]/.test(line[prefix.length]))
+            ) {
+              versionHeadings.push({ index, line });
+            }
+          }
+          if (versionHeadings.length !== 1) {
+            fail(`CHANGELOG.md must contain exactly one section for ${version}.`);
+          }
+          const escaping = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const exactHeading = new RegExp(`^## ${escaping} \\((\\d{4}-\\d{2}-\\d{2})\\)$`);
+          const heading = versionHeadings[0];
+          const match = exactHeading.exec(heading.line);
+          if (!match) {
+            fail(
+              `CHANGELOG.md section for ${version} must be dated '## ${version} (YYYY-MM-DD)'.`,
+            );
+          }
+          const date = match[1];
+          const [year, month, day] = date.split("-").map(Number);
+          const parsedDate = new Date(Date.UTC(year, month - 1, day));
+          if (
+            parsedDate.getUTCFullYear() !== year ||
+            parsedDate.getUTCMonth() !== month - 1 ||
+            parsedDate.getUTCDate() !== day
+          ) {
+            fail(`CHANGELOG.md section for ${version} has an invalid calendar date ${date}.`);
+          }
+          const notes = [];
+          for (
+            let index = heading.index + 1;
+            index < lines.length && !lines[index].startsWith("## ");
+            index += 1
+          ) {
+            notes.push(lines[index]);
+          }
+          const noteText = notes.join("\n").trim();
+          if (noteText === "") {
+            fail(`CHANGELOG.md section for ${version} is empty.`);
+          }
+          writeFileSync("release-notes.md", `${noteText}\n`);
+          console.log(`Release guard passed for ${expectedName}@${version} (${date}).`);
+          NODE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  verify:
+    needs: guard
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24", "26"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Pack and inspect the release tarball
+        run: |
+          node <<'NODE'
+          const { execFileSync } = require("node:child_process");
+          const {
+            existsSync,
+            mkdirSync,
+            readFileSync,
+            readdirSync,
+            rmSync,
+          } = require("node:fs");
+          const { join } = require("node:path");
+          const { isDeepStrictEqual } = require("node:util");
+
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          function walkFiles(directory, prefix = "") {
+            const files = [];
+            const entries = readdirSync(directory, { withFileTypes: true }).sort((left, right) =>
+              left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
+            );
+            for (const entry of entries) {
+              const display = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+              const fullPath = join(directory, entry.name);
+              if (entry.isDirectory()) {
+                files.push(...walkFiles(fullPath, display));
+              } else if (entry.isFile()) {
+                files.push(display);
+              }
+            }
+            return files;
+          }
+
+          const expectedName = "@gistplatform/gist-api";
+          const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+          if (manifest.name !== expectedName || manifest.license !== "MIT") {
+            fail("package.json must describe the public MIT package @gistplatform/gist-api.");
+          }
+          if (!manifest.engines || manifest.engines.node !== ">=22") {
+            fail('package.json engines.node must be ">=22".');
+          }
+          if (
+            manifest.dependencies !== undefined &&
+            Object.keys(manifest.dependencies).length > 0
+          ) {
+            fail("package.json must not declare runtime dependencies.");
+          }
+          if (
+            !manifest.publishConfig ||
+            manifest.publishConfig.access !== "public"
+          ) {
+            fail('package.json publishConfig.access must be "public".');
+          }
+          const version = manifest.version;
+          const versionSource = readFileSync("src/version.ts", "utf8");
+          const versionMatches = [
+            ...versionSource.matchAll(/^export const VERSION = "([^"]+)";\s*$/gm),
+          ];
+          if (versionMatches.length !== 1 || versionMatches[0][1] !== version) {
+            fail("src/version.ts VERSION must match package.json version.");
+          }
+          if (!existsSync("dist")) {
+            fail("dist directory is missing; run npm run build.");
+          }
+
+          const packedDir = "packed";
+          rmSync(packedDir, { recursive: true, force: true });
+          mkdirSync(packedDir, { recursive: true });
+          let packInfo;
+          try {
+            const output = execFileSync(
+              "npm",
+              ["pack", "--ignore-scripts", "--json", "--pack-destination", packedDir],
+              { encoding: "utf8" },
+            );
+            packInfo = JSON.parse(output);
+          } catch (error) {
+            fail(`npm pack failed: ${error.message}`);
+          }
+          if (!Array.isArray(packInfo) || packInfo.length !== 1) {
+            fail("npm pack must report exactly one package.");
+          }
+          const packed = packInfo[0];
+          if (packed.name !== expectedName || packed.version !== version) {
+            fail("npm pack name or version differs from package.json.");
+          }
+          const tarball = join(packedDir, packed.filename);
+          if (!existsSync(tarball)) {
+            fail(`Packed tarball not found: ${tarball}`);
+          }
+
+          const distFiles = walkFiles("dist").map((file) => `dist/${file}`);
+          const expectedFiles = [
+            "package.json",
+            "README.md",
+            "CHANGELOG.md",
+            "LICENSE",
+            ...distFiles,
+          ].sort();
+          const documented = ["README.md", "CHANGELOG.md", "LICENSE"];
+          for (const doc of documented) {
+            if (!existsSync(doc) || readFileSync(doc, "utf8").trim() === "") {
+              fail(`${doc} is missing or empty.`);
+            }
+            if (!expectedFiles.includes(doc)) {
+              fail(`${doc} missing from expected pack files.`);
+            }
+          }
+          for (const required of [
+            "dist/cjs/index.d.ts",
+            "dist/cjs/index.js",
+            "dist/cjs/package.json",
+            "dist/esm/index.d.ts",
+            "dist/esm/index.js",
+            "dist/esm/package.json",
+          ]) {
+            if (!expectedFiles.includes(required)) {
+              fail(`Required built file missing: ${required}`);
+            }
+          }
+
+          const reportedFiles = packed.files.map((file) => file.path).sort();
+          if (!isDeepStrictEqual(reportedFiles, expectedFiles)) {
+            fail(
+              `npm pack file list differs from the allowlist.\nexpected: ${expectedFiles.join(", ")}\nactual: ${reportedFiles.join(", ")}`,
+            );
+          }
+
+          const tarEntries = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" })
+            .split(/\r?\n/)
+            .filter((entry) => entry !== "" && !entry.endsWith("/"))
+            .map((entry) => entry.replace(/^\.\//, ""))
+            .sort();
+          const expectedEntries = expectedFiles.map((file) => `package/${file}`).sort();
+          if (!isDeepStrictEqual(tarEntries, expectedEntries)) {
+            fail(
+              `tarball entries differ from the allowlist.\nexpected: ${expectedEntries.join(", ")}\nactual: ${tarEntries.join(", ")}`,
+            );
+          }
+
+          const packedManifest = JSON.parse(
+            execFileSync("tar", ["-xOf", tarball, "package/package.json"], {
+              encoding: "utf8",
+            }),
+          );
+          if (
+            packedManifest.name !== expectedName ||
+            packedManifest.version !== version ||
+            packedManifest.license !== "MIT" ||
+            packedManifest.publishConfig?.access !== "public" ||
+            (packedManifest.dependencies &&
+              Object.keys(packedManifest.dependencies).length > 0)
+          ) {
+            fail("Packed package.json metadata is invalid.");
+          }
+          const packedChangelog = execFileSync(
+            "tar",
+            ["-xOf", tarball, "package/CHANGELOG.md"],
+            { encoding: "utf8" },
+          );
+          if (!packedChangelog.includes(`## ${version} (`)) {
+            fail("Packed CHANGELOG.md is missing the release section.");
+          }
+          for (const doc of ["README.md", "LICENSE"]) {
+            const content = execFileSync(
+              "tar",
+              ["-xOf", tarball, `package/${doc}`],
+              { encoding: "utf8" },
+            );
+            if (content.trim() === "") {
+              fail(`Packed ${doc} is empty.`);
+            }
+          }
+          console.log(
+            `PACKED TARBALL OK: ${tarball}; files=${expectedFiles.length}; docs=${documented.join(",")}`,
+          );
+          NODE
+      - name: Test the inspected archive in both module formats
+        run: node scripts/verify-consumers.mjs --tarball ./packed/*.tgz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-tarball
+          path: packed/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-tarball
+          path: package-tarball
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check npm supports trusted publishing
+        run: |
+          node <<'NODE'
+          const { execFileSync } = require("node:child_process");
+          const version = execFileSync("npm", ["--version"], { encoding: "utf8" }).trim();
+          const [major, minor, patch] = version.split(".").map(Number);
+          const supported =
+            major > 11 ||
+            (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)));
+          if (!supported) {
+            console.error(
+              `npm ${version} is older than 11.5.1, which trusted publishing needs.`,
+            );
+            process.exit(1);
+          }
+          NODE
+      - name: Publish the inspected tarball to npm
+        run: |
+          node <<'NODE'
+          const { execFileSync } = require("node:child_process");
+          const { readdirSync } = require("node:fs");
+          const files = readdirSync("package-tarball")
+            .filter((name) => name.endsWith(".tgz"))
+            .sort();
+          if (files.length !== 1) {
+            console.error("Expected exactly one package tarball artifact.");
+            process.exit(1);
+          }
+          execFileSync(
+            "npm",
+            ["publish", `./package-tarball/${files[0]}`, "--access", "public"],
+            { stdio: "inherit" },
+          );
+          NODE
+
+  github-release:
+    needs: [guard, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: release-notes
+      - name: Create the GitHub release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --notes-file release-notes/release-notes.md
