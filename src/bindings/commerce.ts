@@ -1,12 +1,16 @@
 import type { Transport } from "../transport.js";
+import { createCommerceResources } from "../resources/commerce/index.js";
+import type {
+  EcommerceCarts,
+  EcommerceCategories,
+  EcommerceCustomers,
+  EcommerceOrders,
+  EcommerceProducts,
+  EcommerceStores,
+  EcommerceVariants,
+} from "../resources/commerce/index.js";
 
-export interface EcommerceStores {}
-export interface EcommerceCustomers {}
-export interface EcommerceOrders {}
-export interface EcommerceProducts {}
-export interface EcommerceVariants {}
-export interface EcommerceCategories {}
-export interface EcommerceCarts {}
+export type * from "../resources/commerce/index.js";
 
 export interface Ecommerce {
   readonly stores: EcommerceStores;
@@ -22,6 +26,6 @@ export interface CommerceResources {
   readonly ecommerce: Ecommerce;
 }
 
-export function createResources(_transport: Transport): CommerceResources {
-  return {} as CommerceResources;
+export function createResources(transport: Transport): CommerceResources {
+  return { ecommerce: createCommerceResources(transport) };
 }
