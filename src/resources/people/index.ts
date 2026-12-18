@@ -131,7 +131,7 @@ export interface Contact {
   [key: string]: unknown;
 }
 
-export interface ContactCreateInput {
+interface ContactCreateFields {
   id?: PeopleId;
   user_id?: string | number;
   email?: string;
@@ -170,6 +170,13 @@ export interface ContactCreateInput {
   [key: string]: unknown;
 }
 
+export type ContactCreateInput = ContactCreateFields &
+  (
+    | { id: PeopleId }
+    | { user_id: string | number }
+    | { email: string }
+  );
+
 export type ContactLookup =
   | { email: string; user_id?: undefined }
   | { user_id: string | number; email?: undefined };
@@ -192,11 +199,9 @@ export interface ContactListOptions {
   user_id?: string | number;
 }
 
-export interface ContactCompanyInput {
-  id?: number;
-  external_id?: string;
-  [key: string]: unknown;
-}
+export type ContactCompanyInput =
+  | { id: number; external_id?: never; [key: string]: unknown }
+  | { id?: never; external_id: string; [key: string]: unknown };
 
 export interface ContactCompany {
   type?: string;
@@ -289,7 +294,7 @@ export interface Contacts {
   list(options?: ContactListOptions): Promise<Page<Contact>>;
   find(id: PeopleId): Promise<Contact>;
   findBy(lookup: ContactLookup): Promise<Contact>;
-  create(attrs?: ContactCreateInput): Promise<Contact>;
+  create(attrs: ContactCreateInput): Promise<Contact>;
   delete(id: PeopleId): Promise<Contact>;
   deleteBy(lookup: ContactLookup): Promise<Contact>;
   batchCreate(contacts: ContactCreateInput[]): Promise<ContactBatchCreateResult>;
@@ -297,7 +302,7 @@ export interface Contacts {
   companies(contactId: PeopleId): Promise<Page<ContactCompany>>;
   addCompany(
     contactId: PeopleId,
-    attrs?: ContactCompanyInput,
+    attrs: ContactCompanyInput,
   ): Promise<ContactCompany>;
   removeCompany(contactId: PeopleId, companyId: PeopleId): Promise<ContactCompany>;
 }
@@ -609,7 +614,7 @@ export interface EventListOptions {
   order_by?: string;
 }
 
-export interface EventTrackInput {
+interface EventTrackFields {
   event_name: string;
   id?: PeopleId;
   user_id?: string | number;
@@ -618,6 +623,13 @@ export interface EventTrackInput {
   occurred_at?: number;
   [key: string]: unknown;
 }
+
+export type EventTrackInput = EventTrackFields &
+  (
+    | { id: PeopleId }
+    | { user_id: string | number }
+    | { email: string }
+  );
 
 export interface Events {
   list(options?: EventListOptions): Promise<Page<Event>>;
@@ -732,13 +744,20 @@ export interface SubscriptionType {
   [key: string]: unknown;
 }
 
-export interface SubscriptionTypeActionInput {
+interface SubscriptionTypeActionFields {
   email?: string;
   user_id?: string | number;
   contact_id?: number;
   subscribed_status?: boolean;
   [key: string]: unknown;
 }
+
+export type SubscriptionTypeActionInput = SubscriptionTypeActionFields &
+  (
+    | { email: string }
+    | { user_id: string | number }
+    | { contact_id: number }
+  );
 
 export interface SubscriptionTypeContact extends Contact {
   subscribed_status?: boolean;
@@ -749,11 +768,11 @@ export interface SubscriptionTypes {
   find(id: PeopleId): Promise<SubscriptionType>;
   subscribe(
     id: PeopleId,
-    attrs?: SubscriptionTypeActionInput,
+    attrs: SubscriptionTypeActionInput,
   ): Promise<SubscriptionTypeContact>;
   unsubscribe(
     id: PeopleId,
-    attrs?: SubscriptionTypeActionInput,
+    attrs: SubscriptionTypeActionInput,
   ): Promise<SubscriptionTypeContact>;
 }
 
@@ -899,22 +918,27 @@ export interface CampaignListOptions {
   status?: "draft" | "live" | "paused";
 }
 
-export interface CampaignSubscribeInput {
+interface CampaignActionFields {
   id?: PeopleId;
   email?: string;
   user_id?: string | number;
-  starting_email_index?: number;
-  reactivate_if_removed?: boolean;
   [key: string]: unknown;
 }
 
-export interface CampaignUnsubscribeInput {
-  id?: PeopleId;
-  email?: string;
-  user_id?: string | number;
+export type CampaignSubscribeInput = CampaignActionFields & {
+  starting_email_index?: number;
+  reactivate_if_removed?: boolean;
+} & (
+  | { email: string }
+  | { user_id: string | number }
+);
+
+export type CampaignUnsubscribeInput = CampaignActionFields & {
   unsubscribed?: boolean;
-  [key: string]: unknown;
-}
+} & (
+  | { email: string }
+  | { user_id: string | number }
+);
 
 export interface CampaignActionResult {
   campaign?: Campaign;
@@ -928,10 +952,10 @@ export interface CampaignActionResult {
 export interface Campaigns {
   list(options?: CampaignListOptions): Promise<Page<Campaign>>;
   find(id: PeopleId): Promise<Campaign>;
-  subscribe(id: PeopleId, attrs?: CampaignSubscribeInput): Promise<CampaignActionResult>;
+  subscribe(id: PeopleId, attrs: CampaignSubscribeInput): Promise<CampaignActionResult>;
   unsubscribe(
     id: PeopleId,
-    attrs?: CampaignUnsubscribeInput,
+    attrs: CampaignUnsubscribeInput,
   ): Promise<CampaignActionResult>;
 }
 
@@ -1011,7 +1035,7 @@ export function createResources(transport: Transport): PeopleResources {
       });
       return unwrap(body, "contact") as Contact;
     },
-    async create(attrs = {}) {
+    async create(attrs) {
       const body = await transport.request("POST", "/contacts", {
         body: mergeAttributes(attrs),
         expect: "contact",
@@ -1059,7 +1083,7 @@ export function createResources(transport: Transport): PeopleResources {
         "companies",
       );
     },
-    async addCompany(contactId, attrs = {}) {
+    async addCompany(contactId, attrs) {
       const validated = requireId(contactId, "contact_id");
       const body = await transport.request(
         "POST",
@@ -1301,7 +1325,7 @@ export function createResources(transport: Transport): PeopleResources {
       );
       return unwrap(body, "subscription_type") as SubscriptionType;
     },
-    async subscribe(id, attrs = {}) {
+    async subscribe(id, attrs) {
       const validated = requireId(id);
       const body = mergeForced(mergeAttributes(attrs), {
         subscribed_status: true,
@@ -1313,7 +1337,7 @@ export function createResources(transport: Transport): PeopleResources {
       );
       return response as SubscriptionTypeContact;
     },
-    async unsubscribe(id, attrs = {}) {
+    async unsubscribe(id, attrs) {
       const validated = requireId(id);
       const body = mergeForced(mergeAttributes(attrs), {
         subscribed_status: false,
@@ -1390,13 +1414,13 @@ export function createResources(transport: Transport): PeopleResources {
       );
       return unwrap(body, "campaign") as Campaign;
     },
-    async subscribe(id, attrs = {}) {
+    async subscribe(id, attrs) {
       requireId(id);
       const body = mergeForced(mergeAttributes(attrs), { id });
       const response = await transport.request("POST", "/campaigns", { body });
       return response as CampaignActionResult;
     },
-    async unsubscribe(id, attrs = {}) {
+    async unsubscribe(id, attrs) {
       requireId(id);
       const body = mergeForced(mergeAttributes(attrs), {
         id,

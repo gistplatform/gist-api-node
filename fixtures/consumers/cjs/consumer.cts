@@ -1,0 +1,361 @@
+import {
+  ApiError,
+  BadRequestError,
+  ConnectionError,
+  GistClient,
+  GistError,
+  NotFoundError,
+  Page,
+  ServerError,
+  UnprocessableEntityError,
+  type Article,
+  type ArticleCreateRequest,
+  type Asset,
+  type CampaignActionResult,
+  type CampaignSubscribeInput,
+  type CampaignUnsubscribeInput,
+  type Collection,
+  type CommerceResources,
+  type Company,
+  type CompanyCreateInput,
+  type CompanyNote,
+  type Contact,
+  type ContactBatchCreateResult,
+  type ContactCompany,
+  type ContactCompanyInput,
+  type ContactCreateInput,
+  type ContactLookup,
+  type ContactNote,
+  type ContentResources,
+  type Conversation,
+  type ConversationFilterQuery,
+  type CrmResources,
+  type Deal,
+  type DealCreateInput,
+  type Ecommerce,
+  type EcommerceOrder,
+  type EcommerceOrderUpdateParams,
+  type EcommerceStore,
+  type EcommerceStoreCreateParams,
+  type Event,
+  type EventTrackInput,
+  type GistClientOptions,
+  type NewsItem,
+  type NotesResource,
+  type PeopleResources,
+  type SubscriptionTypeActionInput,
+  type SubscriptionTypeContact,
+  type Tag,
+  type TokenInfoResult,
+} from "@gistplatform/gist-api";
+
+const options: GistClientOptions = {
+  accessToken: "tok",
+  baseUrl: "https://api.getgist.com",
+  openTimeout: 5,
+  readTimeout: 30,
+  maxRetries: 2,
+};
+const client = new GistClient(options);
+const people: PeopleResources = client;
+const crm: CrmResources = client;
+const content: ContentResources = client;
+const commerce: CommerceResources = client;
+const ecommerce: Ecommerce = client.ecommerce;
+void people;
+void crm;
+void content;
+void commerce;
+void ecommerce;
+
+// @ts-expect-error maxRetries must be a number
+new GistClient({ accessToken: "tok", maxRetries: "2" });
+
+async function typeChecks(): Promise<void> {
+  const token: Promise<TokenInfoResult> = client.tokenInfo();
+  void token;
+
+  const contactsPage: Promise<Page<Contact>> = client.contacts.list({
+    page: 1,
+    per_page: 10,
+    status: "active",
+  });
+  const contactPromise: Promise<Contact> = client.contacts.find(5);
+  const foundByEmail: Promise<Contact> = client.contacts.findBy({
+    email: "a@example.com",
+  });
+  const lookup: ContactLookup = { user_id: "42" };
+  void contactsPage;
+  void foundByEmail;
+  void lookup;
+
+  // Positive identifier alternatives for contacts, events and actions.
+  const contactInput: ContactCreateInput = {
+    email: "a@example.com",
+    company_custom_field: "kept",
+  };
+  const createdByEmail: Promise<Contact> = client.contacts.create(contactInput);
+  const createdById: Promise<Contact> = client.contacts.create({ id: 5 });
+  const createdByUserId: Promise<Contact> = client.contacts.create({
+    user_id: 42,
+    name: "Ada",
+  });
+  const batch: Promise<ContactBatchCreateResult> = client.contacts.batchCreate([
+    { email: "a@example.com", custom_properties: { plan: "pro" } },
+    { id: 5 },
+    { user_id: "u-1" },
+  ]);
+  void createdByEmail;
+  void createdById;
+  void createdByUserId;
+  void batch;
+
+  const companyIdInput: ContactCompanyInput = { id: 21 };
+  const companyExternalInput: ContactCompanyInput = {
+    external_id: "ext-1",
+    extra_key: "kept",
+  };
+  const companyById: Promise<ContactCompany> = client.contacts.addCompany(
+    5,
+    companyIdInput,
+  );
+  const companyByExternal: Promise<ContactCompany> = client.contacts.addCompany(
+    5,
+    companyExternalInput,
+  );
+  void companyById;
+  void companyByExternal;
+
+  const trackEmail: EventTrackInput = {
+    event_name: "signup",
+    email: "a@example.com",
+    properties: { source: "test" },
+  };
+  const trackedByEmail: Promise<Event> = client.events.track(trackEmail);
+  const trackedById: Promise<Event> = client.events.track({
+    event_name: "open",
+    id: "evt-1",
+    occurred_at: 1800000000,
+  });
+  const trackedByUserId: Promise<Event> = client.events.track({
+    event_name: "click",
+    user_id: 42,
+  });
+  void trackedByEmail;
+  void trackedById;
+  void trackedByUserId;
+
+  const actionEmail: SubscriptionTypeActionInput = { email: "a@example.com" };
+  const subscribedEmail: Promise<SubscriptionTypeContact> =
+    client.subscriptionTypes.subscribe(5, actionEmail);
+  const subscribedUser: Promise<SubscriptionTypeContact> =
+    client.subscriptionTypes.subscribe(5, {
+      user_id: 42,
+      subscribed_status: false,
+    });
+  const subscribedContact: Promise<SubscriptionTypeContact> =
+    client.subscriptionTypes.subscribe(5, { contact_id: 7 });
+  const unsubscribedEmail: Promise<SubscriptionTypeContact> =
+    client.subscriptionTypes.unsubscribe(5, { email: "a@example.com" });
+  const unsubscribedUser: Promise<SubscriptionTypeContact> =
+    client.subscriptionTypes.unsubscribe(5, { user_id: "42" });
+  const unsubscribedContact: Promise<SubscriptionTypeContact> =
+    client.subscriptionTypes.unsubscribe(5, { contact_id: 7 });
+  void subscribedEmail;
+  void subscribedUser;
+  void subscribedContact;
+  void unsubscribedEmail;
+  void unsubscribedUser;
+  void unsubscribedContact;
+
+  const campaignSubscribe: CampaignSubscribeInput = {
+    email: "a@x.com",
+    id: 999,
+    starting_email_index: 0,
+  };
+  const campaignUnsubscribe: CampaignUnsubscribeInput = {
+    user_id: 42,
+    unsubscribed: false,
+  };
+  const campaignSubEmail: Promise<CampaignActionResult> =
+    client.campaigns.subscribe(39, campaignSubscribe);
+  const campaignSubUser: Promise<CampaignActionResult> =
+    client.campaigns.subscribe(39, { user_id: 42 });
+  const campaignUnsubEmail: Promise<CampaignActionResult> =
+    client.campaigns.unsubscribe(3, campaignUnsubscribe);
+  const campaignUnsubUser: Promise<CampaignActionResult> =
+    client.campaigns.unsubscribe(3, { user_id: "42" });
+  void campaignSubEmail;
+  void campaignSubUser;
+  void campaignUnsubEmail;
+  void campaignUnsubUser;
+
+  // Typed results and request types from all four bindings.
+  const company: Promise<Company> = client.companies.find(5);
+  const companyInput: CompanyCreateInput = {
+    external_id: "ext-1",
+    name: "Acme",
+  };
+  const note: Promise<ContactNote> = client.contactNotes.find(5, 6);
+  const companyNotes: NotesResource<CompanyNote> = client.companyNotes;
+  const companyNote: Promise<CompanyNote> = client.companyNotes.find(5, 6);
+  const deal: Promise<Deal> = client.deals.find(11);
+  const dealInput: DealCreateInput = { external_id: "deal-1" };
+  const article: Promise<Article> = client.articles.find("how-to");
+  const articleInput: ArticleCreateRequest = {
+    translations: {
+      en: { title: "How to", html_text: "<p>x</p>", author_id: 1 },
+    },
+  };
+  const collection: Promise<Collection> = client.collections.find(
+    "getting-started",
+  );
+  const asset: Promise<Asset> = client.assets.upload("/tmp/a.png", {
+    filename: "a.png",
+    contentType: "image/png",
+  });
+  const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
+  const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
+  const storeInput: EcommerceStoreCreateParams = {
+    domain: "https://shop.example.com",
+    currency_code: "USD",
+  };
+  const filter: ConversationFilterQuery = [
+    { criteria: [{ key: "state", operator: "=", value: "open" }] },
+  ];
+  const conversationsPage: Promise<Page<Conversation>> =
+    client.conversations.search(filter, { per_page: 10 });
+  void company;
+  void companyInput;
+  void note;
+  void companyNotes;
+  void companyNote;
+  void deal;
+  void dealInput;
+  void article;
+  void articleInput;
+  void collection;
+  void asset;
+  void newsItem;
+  void store;
+  void storeInput;
+  void conversationsPage;
+
+  // Result nullability/optionality, custom keys and pagination.
+  const contact: Contact = await contactPromise;
+  const maybeEmail: string | null | undefined = contact.email;
+  const extension: unknown = contact.custom_extension;
+  const extended: Contact = { id: 1, custom_server_field: "kept" };
+  const customProperties = contact.custom_properties;
+  void maybeEmail;
+  void extension;
+  void extended;
+  void customProperties;
+
+  const page: Page<Contact> = await client.contacts.list({ page: 2 });
+  const records: Contact[] = page.records;
+  const pages: Record<string, unknown> = page.pages;
+  const hasNext: boolean = page.hasNextPage();
+  const next: Page<Contact> | null = await page.nextPage();
+  const iter: AsyncGenerator<Contact, void, void> = page.autoPagingIter();
+  const tagPage: Promise<Page<Tag>> = client.tags.list();
+  const customPage: Page<{ id: string; extra_field: unknown }> = new Page(
+    { async followLink() { return {}; } },
+    { records: [] },
+    "records",
+  );
+  void records;
+  void pages;
+  void hasNext;
+  void next;
+  void iter;
+  void tagPage;
+  void customPage;
+
+  const line_items = [{ product_id: "abc", quantity: 1, price: 5 }];
+  const validOrder: EcommerceOrderUpdateParams = {
+    line_items,
+    financial_status: "paid",
+    order_total: 5,
+  };
+  void validOrder;
+  const order: Promise<EcommerceOrder> = client.ecommerce.orders.update(
+    1,
+    "order-1",
+    validOrder,
+  );
+  void order;
+
+  // Error classes and typed API error fields.
+  const apiError: ApiError = new ApiError("x", { status: 400 });
+  const notFound: NotFoundError = new NotFoundError("missing", { status: 404 });
+  const serverError: ServerError = new ServerError("down", { status: 500 });
+  const connection: ConnectionError = new ConnectionError(
+    "read timeout",
+    new Error("cause"),
+  );
+  const unprocessable: UnprocessableEntityError = new UnprocessableEntityError(
+    "bad",
+    { status: 200 },
+  );
+  const badRequest: BadRequestError = new BadRequestError("bad", { status: 400 });
+  const gist: GistError = apiError;
+  void notFound;
+  void serverError;
+  void connection;
+  void unprocessable;
+  void badRequest;
+  void gist;
+
+  // Negative identifiers and fields.
+  // @ts-expect-error contacts.find requires a string or integer id
+  void client.contacts.find(true);
+  // @ts-expect-error contacts.list rejects a string page
+  void client.contacts.list({ page: "2" });
+  // @ts-expect-error contacts.create requires at least one of id, user_id or email
+  void client.contacts.create({ name: "No identifier" });
+  // @ts-expect-error contacts.create requires an identifier argument
+  void client.contacts.create();
+  // @ts-expect-error batch items require at least one of id, user_id or email
+  void client.contacts.batchCreate([{ name: "No identifier" }]);
+  // @ts-expect-error contacts.addCompany accepts exactly one of id or external_id
+  void client.contacts.addCompany(5, { id: 21, external_id: "ext-1" });
+  // @ts-expect-error contacts.addCompany requires an identifier
+  void client.contacts.addCompany(5, {});
+  // @ts-expect-error contacts.addCompany requires attrs
+  void client.contacts.addCompany(5);
+  // @ts-expect-error events.track requires an event identifier
+  void client.events.track({ event_name: "signup" });
+  // @ts-expect-error events.track requires event_name
+  void client.events.track({ email: "a@example.com" });
+  // @ts-expect-error subscriptionTypes.subscribe requires an identifier
+  void client.subscriptionTypes.subscribe(5, { subscribed_status: true });
+  // @ts-expect-error subscriptionTypes.unsubscribe requires an identifier attrs
+  void client.subscriptionTypes.unsubscribe(5);
+  // @ts-expect-error campaigns.subscribe requires email or user_id
+  void client.campaigns.subscribe(39, { starting_email_index: 0 });
+  // @ts-expect-error campaigns.unsubscribe requires an identifier attrs
+  void client.campaigns.unsubscribe(39);
+
+  // Order update checks from home order-types.ts, using the public import.
+  // @ts-expect-error customer reassignment unsupported
+  const reassignedOrder: EcommerceOrderUpdateParams = {line_items, customer_id: "other"};
+  // @ts-expect-error invalid financial status
+  const wrongFinancial: EcommerceOrderUpdateParams = {line_items, financial_status: "typo"};
+  // @ts-expect-error must be a number
+  const wrongAmount: EcommerceOrderUpdateParams = {line_items, order_total: false};
+  void reassignedOrder;
+  void wrongFinancial;
+  void wrongAmount;
+
+  // @ts-expect-error company create requires external_id or domain
+  const missingCompanyKey: CompanyCreateInput = { name: "Acme" };
+  // @ts-expect-error deal list status is constrained
+  void client.deals.list({ status: "closed" });
+  // @ts-expect-error unknown contact extension is not a string
+  const notString: string = contact.custom_extension;
+  void missingCompanyKey;
+  void notString;
+}
+
+void typeChecks;

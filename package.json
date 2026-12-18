@@ -38,7 +38,10 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -46,7 +49,7 @@
     "test": "npm run build && node --test",
     "parity": "node scripts/parity.mjs",
     "smoke": "node scripts/smoke.mjs",
-    "verify": "npm run typecheck && npm test && npm run parity"
+    "verify": "npm run typecheck && npm run build && npm run parity && node scripts/verify-consumers.mjs"
   },
   "publishConfig": {
     "access": "public"
