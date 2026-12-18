@@ -46,17 +46,18 @@ function assertPage(page, records) {
   assert.equal(page.length, records.length);
 }
 
+// RES-045 and RES-135 point to the callable Node method, findBy.
 test("RES-045 [op:companies.list] rejects single-record lookup fields before I/O", async (t) => {
   const mock = createMockHttp(t);
   const client = makeClient();
 
   await rejectsLocal(
     client.companies.list({ external_id: "ext-1" }),
-    "external_id looks up one record; use companies.find_by",
+    "external_id looks up one record; use companies.findBy",
   );
   await rejectsLocal(
     client.companies.list({ domain: "acme.com", page: 2 }),
-    "domain looks up one record; use companies.find_by",
+    "domain looks up one record; use companies.findBy",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -365,7 +366,7 @@ test("RES-135 [op:deals.list] rejects external_id lookup before I/O", async (t) 
 
   await rejectsLocal(
     client.deals.list({ external_id: "ext-1", status: "open" }),
-    "external_id looks up one record; use deals.find_by",
+    "external_id looks up one record; use deals.findBy",
   );
   assert.equal(mock.requests.length, 0);
 });
@@ -1040,4 +1041,24 @@ test("RES-271 stages.create raises on HTTP 200 errors body", async (t) => {
     return true;
   });
   assertJsonRequest(mock, "POST", "/pipelines/3/stages", { name: "Qualified" });
+});
+
+test("contact and company notes keep their own parent even with identical IDs", async (t) => {
+  const mock = createMockHttp(t);
+  const client = makeClient();
+  const input = Object.freeze({ content: "Called", author_id: 9 });
+  mock.on("POST", "/contacts/7/notes", {
+    body: { note: { id: 4, contact_id: 7, content: "Called" } },
+  });
+  mock.on("POST", "/companies/7/notes", {
+    body: { note: { id: 4, company_id: 7, content: "Called" } },
+  });
+  const [contact, company] = await Promise.all([
+    client.contactNotes.create(7, input),
+    client.companyNotes.create(7, input),
+  ]);
+  assert.equal(contact.contact_id, 7);
+  assert.equal(company.company_id, 7);
+  assert.equal(mock.requests.length, 2);
+  for (const request of mock.requests) assert.deepEqual(request.json(), input);
 });

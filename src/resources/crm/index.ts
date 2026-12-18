@@ -411,7 +411,7 @@ export function createCompanies(transport: Transport): CompaniesResource {
   return {
     async list(params: CompaniesListParams = {}): Promise<Page<Company>> {
       const query = params as unknown as Record<string, unknown>;
-      rejectLookupParams(query, ["external_id", "domain"], "companies.find_by");
+      rejectLookupParams(query, ["external_id", "domain"], "companies.findBy");
       const body = await transport.request("GET", "/companies", {
         query,
         expect: "companies",
@@ -732,7 +732,7 @@ export function createDeals(transport: Transport): DealsResource {
   return {
     async list(params: DealsListParams = {}): Promise<Page<Deal>> {
       const query = params as unknown as Record<string, unknown>;
-      rejectLookupParams(query, ["external_id"], "deals.find_by");
+      rejectLookupParams(query, ["external_id"], "deals.findBy");
       const body = await transport.request("GET", "/deals", {
         query,
         expect: "deals",
