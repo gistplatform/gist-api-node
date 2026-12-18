@@ -289,11 +289,9 @@ function verifyConsumer({
     )}\n`,
   );
 
-  const fixtureDir = join(FIXTURES_ROOT, format);
-  for (const entry of readdirSync(fixtureDir, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    copyFileSync(join(fixtureDir, entry.name), join(consumerDir, entry.name));
-  }
+  copyFileSync(join(FIXTURES_ROOT, format, runtime), join(consumerDir, runtime));
+  // Compile the same public contract under each module resolution mode.
+  copyFileSync(join(FIXTURES_ROOT, "types.ts"), join(consumerDir, types));
 
   runCommand(
     NPM_COMMAND,

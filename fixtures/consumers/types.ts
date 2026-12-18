@@ -337,7 +337,7 @@ async function typeChecks(): Promise<void> {
   // @ts-expect-error campaigns.unsubscribe requires an identifier attrs
   void client.campaigns.unsubscribe(39);
 
-  // Order update checks from home order-types.ts, using the public import.
+  // Order updates keep known fields typed while allowing extension keys.
   // @ts-expect-error customer reassignment unsupported
   const reassignedOrder: EcommerceOrderUpdateParams = {line_items, customer_id: "other"};
   // @ts-expect-error invalid financial status
