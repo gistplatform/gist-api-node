@@ -288,3 +288,13 @@ test("RES-296 tags.delete rejects blank id before I/O", async (t) => {
   );
   assert.equal(mock.requests.length, 0);
 });
+
+test("untagContacts preserves arbitrary JSON keys on each contact", async (t) => {
+  const mock = createMockHttp(t);
+  mock.on("POST", "/tags", { body: { tag: { id: 5, name: "VIP" } } });
+  const contact = JSON.parse('{"id":7,"__proto__":{"flag":true}}');
+  await makeClient().tags.untagContacts({ name: "VIP", contacts: [contact] });
+  assert.deepEqual(singleRequest(mock, "POST", "/tags").json().contacts, [
+    { ...contact, untag: true },
+  ]);
+});

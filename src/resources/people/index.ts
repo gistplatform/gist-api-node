@@ -31,16 +31,6 @@ function getPage<T>(
     .then((body) => new Page<T>(transport, body, recordsKey));
 }
 
-function copyStringKeys(
-  contact: Record<string, unknown>,
-): Record<string, unknown> {
-  const copy: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(contact)) {
-    copy[String(key)] = value;
-  }
-  return copy;
-}
-
 // ---- contacts --------------------------------------------------------------
 
 export interface ContactLocationData {
@@ -711,11 +701,7 @@ function tagContactsBody(
   const name = requireTagName(source.name);
   const contacts = requireTagContacts(source.contacts);
   const bodyContacts = untag
-    ? contacts.map((contact) => {
-        const copy = copyStringKeys(contact as Record<string, unknown>);
-        copy.untag = true;
-        return copy;
-      })
+    ? contacts.map((contact) => ({ ...contact, untag: true }))
     : contacts;
   const body: Record<string, unknown> = { name, contacts: bodyContacts };
   if (source.id !== undefined && source.id !== null) {
