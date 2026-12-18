@@ -250,3 +250,26 @@ test("RES-026 assets.upload returns the unwrapped asset object", async (t) => {
   assert.deepEqual(result, ASSET);
   assert.equal(mock.requests.length, 1);
 });
+
+test("assets.upload rejects a stream closed before end without making a request", async (t) => {
+  const mock = createMockHttp(t);
+  const stream = new Readable({ read() { this.destroy(); } });
+  await assert.rejects(makeClient().assets.upload(stream), /premature close/i);
+  await assert.rejects(makeClient().assets.upload(stream), /premature close/i);
+  assert.equal(mock.requests.length, 0);
+});
+
+test("assets.upload reuses the original multipart body after a 429", async (t) => {
+  const mock = createMockHttp(t);
+  mock.on("POST", "/assets", [
+    { status: 429, body: { errors: ["rate limited"] } },
+    { status: 201, body: { asset: ASSET } },
+  ]);
+  const client = new GistClient({ accessToken: "tok", pause: () => {} });
+  const stream = binaryStream("original bytes");
+  assert.deepEqual(await client.assets.upload(stream), ASSET);
+  assert.equal(mock.requests.length, 2);
+  assert.match(mock.requests[0].text(), /original bytes/);
+  assert.deepEqual(mock.requests[1].body, mock.requests[0].body);
+  assert.equal(mock.requests[1].headers["content-type"], mock.requests[0].headers["content-type"]);
+});

@@ -49,7 +49,7 @@ test("RES-001 articles.list requests query params, returns a Page and follows pa
   );
 });
 
-test("RES-002 articles.find fetches an article by slug_id and unwraps the article envelope", async (t) => {
+test("RES-002 articles.find fetches an article by slug_id and unwraps the article envelope [op:articles.find]", async (t) => {
   const mock = createMockHttp(t);
   mock.on("GET", "/articles/how-to", {
     status: 200,

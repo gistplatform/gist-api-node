@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
-import type { Readable } from "node:stream";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { mergeAttributes, path, requireId, unwrap } from "../../helpers.js";
 import { Page } from "../../page.js";
@@ -330,9 +330,9 @@ export interface NewsItemCreateRequest {
   send_as_post?: NewsItemBooleanInput;
   reactions_enabled?: NewsItemBooleanInput;
   deliver_silently?: NewsItemBooleanInput;
-  scheduled_at?: number | null;
-  expiration_at?: number | null;
-  published_at?: number;
+  scheduled_at?: number | `${bigint}` | null;
+  expiration_at?: number | `${bigint}` | null;
+  published_at?: number | `${bigint}`;
   cover_image_url?: string | null;
   [key: string]: unknown;
 }
@@ -346,9 +346,9 @@ export interface NewsItemUpdateRequest {
   send_as_post?: NewsItemBooleanInput;
   reactions_enabled?: NewsItemBooleanInput;
   deliver_silently?: NewsItemBooleanInput;
-  scheduled_at?: number | null;
-  expiration_at?: number | null;
-  published_at?: number;
+  scheduled_at?: number | `${bigint}` | null;
+  expiration_at?: number | `${bigint}` | null;
+  published_at?: number | `${bigint}`;
   cover_image_url?: string | null;
   [key: string]: unknown;
 }
@@ -498,16 +498,6 @@ function normalizeUploadOptions(
   };
 }
 
-function isReadable(value: unknown): value is Readable {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const candidate = value as { on?: unknown; read?: unknown };
-  return (
-    typeof candidate.on === "function" && typeof candidate.read === "function"
-  );
-}
-
 function chunkToBuffer(chunk: unknown): Buffer {
   if (Buffer.isBuffer(chunk)) {
     return chunk;
@@ -522,36 +512,11 @@ function chunkToBuffer(chunk: unknown): Buffer {
 }
 
 async function readStream(stream: Readable): Promise<Buffer> {
-  if (stream.readableEnded) {
-    return Buffer.alloc(0);
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream.iterator({ destroyOnReturn: false })) {
+    chunks.push(chunkToBuffer(chunk));
   }
-  return await new Promise<Buffer>((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    const cleanup = () => {
-      stream.off("data", onData);
-      stream.off("end", onEnd);
-      stream.off("error", onError);
-    };
-    const onData = (chunk: unknown) => {
-      try {
-        chunks.push(chunkToBuffer(chunk));
-      } catch (error) {
-        cleanup();
-        reject(error);
-      }
-    };
-    const onEnd = () => {
-      cleanup();
-      resolve(Buffer.concat(chunks));
-    };
-    const onError = (error: unknown) => {
-      cleanup();
-      reject(error);
-    };
-    stream.on("data", onData);
-    stream.once("end", onEnd);
-    stream.once("error", onError);
-  });
+  return Buffer.concat(chunks);
 }
 
 async function readUpload(
@@ -566,7 +531,7 @@ async function readUpload(
     const data = await readFile(file);
     return { data, defaultFilename: basename(filePath) };
   }
-  if (isReadable(file)) {
+  if (file instanceof Readable) {
     const pathValue = (file as Readable & { path?: unknown }).path;
     const defaultFilename =
       typeof pathValue === "string" && pathValue !== ""
