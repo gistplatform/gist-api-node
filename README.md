@@ -304,6 +304,8 @@ await client.events.track({
 });
 ```
 
+The `id` in an `events.track` response identifies the contact. In `events.list`, it identifies the event.
+
 `events.track` requires `event_name` and one of `id`, `user_id` or `email`; unknown keys are sent to the server. It is API key only.
 
 ## Tags
@@ -378,6 +380,8 @@ await client.forms.subscribe(42161287, {
 ```
 
 `forms.find(id)` sends `form_id` as a query parameter, not a path segment. `forms.subscribe` requires a `fields` object containing `email` (plus any configured form field keys); it returns the flat acknowledgement or redirect object including `confirmation_pending` and has no expected marker, so HTTP 200 error bodies are returned unchanged. Forms are API key only.
+
+The submissions endpoint currently returns fixed values for `skip_validation`, `consent_to_process` and `consent_to_process_text`. Do not use those fields as evidence of consent.
 
 ## Campaigns
 

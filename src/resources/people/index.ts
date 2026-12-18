@@ -249,11 +249,11 @@ export interface ContactBatchCreateResult {
   [key: string]: unknown;
 }
 
-export interface ContactBatchError {
-  email?: string;
-  message?: string;
-  [key: string]: unknown;
-}
+// The import job uses different casing for record and field errors.
+export type ContactBatchError = (
+  | { Email: string | null; Reason: string; email?: never; reason?: never }
+  | { email: string | null; reason: string; Email?: never; Reason?: never }
+) & { [key: string]: unknown };
 
 export interface ContactBatchStatus {
   status?: string;
@@ -364,7 +364,7 @@ export interface ConversationStatistics {
   last_assignment_teammate_reply_at?: number | null;
   first_close_at?: number | null;
   last_close_at?: number | null;
-  last_closed_by?: {
+  last_close_by?: {
     id?: PeopleId;
     name?: string | null;
     email?: string | null;
@@ -380,14 +380,15 @@ export interface Conversation {
   assignee?: ConversationAssignee | null;
   open?: boolean;
   state?: string;
-  snoozed_until?: number | null;
+  /** ISO 8601 timestamp. */
+  snoozed_until?: string | null;
   priority?: string;
   teammates?: ConversationTeammate[];
   read?: boolean;
   waiting_since?: number | null;
   conversation_identifier?: string;
   title?: string | null;
-  contacts?: ConversationContact[];
+  contacts?: (ConversationContact | null)[];
   tags?: ContactTag[];
   custom_properties?: Record<string, unknown>;
   conversation_rating?: ConversationRating;
@@ -602,7 +603,6 @@ export interface Event {
   email?: string | null;
   properties?: Record<string, unknown> | null;
   occurred_at?: number | string | null;
-  event_name?: string;
   [key: string]: unknown;
 }
 
@@ -738,7 +738,6 @@ export interface SubscriptionType {
   name: string;
   description?: string | null;
   contact_count?: number | null;
-  people_count?: number | null;
   status?: string | null;
   display_order?: number | null;
   [key: string]: unknown;
@@ -831,7 +830,6 @@ export interface FormListOptions {
   order_by?: string;
   title?: string;
   status?: "live" | "draft" | "paused";
-  form_id?: PeopleId;
 }
 
 export interface FormSubmissionsOptions {
@@ -843,8 +841,6 @@ export interface FormSubmissionsOptions {
 }
 
 export interface FormSubscription {
-  id?: PeopleId;
-  email?: string | null;
   fields?: Record<string, unknown>;
   ip_address?: string | null;
   page_url?: string | null;
@@ -902,8 +898,8 @@ export interface Campaign {
   email_count?: number;
   active_subscriber_count?: number;
   unsubscribed_subscriber_count?: number;
-  email_open_rate?: number;
-  email_click_rate?: number;
+  email_open_rate?: number | string;
+  email_click_rate?: number | string;
   href?: string;
   links?: Record<string, unknown>;
   [key: string]: unknown;

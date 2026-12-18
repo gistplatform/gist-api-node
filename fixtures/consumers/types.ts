@@ -359,3 +359,24 @@ async function typeChecks(): Promise<void> {
 }
 
 void typeChecks;
+
+// Response fields keep the API's spelling and JSON representation.
+function checkPeopleResponses(client: GistClient, conversation: Conversation) {
+  const until: string | null | undefined = conversation.snoozed_until;
+  const closer: string | null | undefined = conversation.statistics?.last_close_by?.email;
+  const missingContact: Conversation = { ...conversation, contacts: [null] };
+  void client.contacts.batchStatus("batch").then(({ errors }) => {
+    for (const error of errors ?? []) {
+      const reason: string | undefined = error.Reason ?? error.reason;
+      void reason;
+    }
+  });
+  void client.campaigns.find(1).then((campaign) => {
+    // @ts-expect-error Decimal rates can arrive as strings.
+    campaign.email_open_rate?.toFixed(2);
+  });
+  // @ts-expect-error form_id selects a single record, use forms.find instead.
+  void client.forms.list({ form_id: 1 });
+  return { until, closer, missingContact };
+}
+void checkPeopleResponses;
