@@ -590,8 +590,6 @@ await client.collections.delete("getting-started"); // returns { message }
 
 Until the API is fixed:
 
-- `articles.list` without `status` returns only drafts; pass `status: "published"` for published articles.
-- `articles.list({ collection_id: ... })` raises `ServerError` (HTTP 500).
 - The page links of `articles.search` drop `search_text` and other unlisted filters, so `nextPage()` and `autoPagingIter()` return unfiltered results. Pass `page` yourself on each `articles.search` call with the original `search_text` to preserve the search filter:
 
 ```js
