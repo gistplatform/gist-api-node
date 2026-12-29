@@ -67,11 +67,49 @@ export interface InsightUpdateInput {
   [key: string]: unknown;
 }
 
+export type InsightExtractionStatus = "queued" | "running" | "completed" | "failed";
+
+export type InsightExtractionMessageRole =
+  | "customer"
+  | "teammate"
+  | "assistant"
+  | "bot";
+
+export interface InsightExtractionMessage {
+  from: InsightExtractionMessageRole;
+  text: string;
+  [key: string]: unknown;
+}
+
+export interface InsightExtractInput {
+  request_id: string;
+  confirm: true;
+  messages: InsightExtractionMessage[];
+  [key: string]: unknown;
+}
+
+export interface InsightExtractionCandidate {
+  quote?: string;
+  from?: InsightExtractionMessageRole;
+  message?: number;
+  kind?: InsightKind;
+  [key: string]: unknown;
+}
+
+export interface InsightExtraction {
+  status: InsightExtractionStatus;
+  candidates?: InsightExtractionCandidate[];
+  error?: string;
+  [key: string]: unknown;
+}
+
 export interface Insights {
   list(params?: InsightListParams): Promise<Page<Insight>>;
   find(id: string | number): Promise<Insight>;
   create(attrs: InsightCreateInput): Promise<Insight>;
   update(id: string | number, attrs: InsightUpdateInput): Promise<Insight>;
+  extract(attrs: InsightExtractInput): Promise<InsightExtraction>;
+  extraction(requestId: string | number): Promise<InsightExtraction>;
 }
 
 export interface InsightsResources {
@@ -110,6 +148,22 @@ export function createInsightsResources(transport: Transport): InsightsResources
         { body: mergeAttributes(attrs), expect: "insight" },
       );
       return unwrap(response, "insight") as Insight;
+    },
+    async extract(attrs) {
+      const response = await transport.request("POST", "/insights/extractions", {
+        body: mergeAttributes(attrs),
+        expect: "extraction",
+      });
+      return unwrap(response, "extraction") as InsightExtraction;
+    },
+    async extraction(requestId) {
+      const validated = requireId(requestId, "request_id");
+      const response = await transport.request(
+        "GET",
+        path("insights", "extractions", validated),
+        { expect: "extraction" },
+      );
+      return unwrap(response, "extraction") as InsightExtraction;
     },
   };
 

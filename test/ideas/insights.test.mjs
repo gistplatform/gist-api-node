@@ -451,6 +451,475 @@ test("RES-396 insights.update preserves explicit null idea and source URL", asyn
   assert.equal(mock.unexpected.length, 0);
 });
 
+test("RES-397 insights.extract submits confirmed ordered transcript and unwraps the queued extraction without polling [op:insights.extract]", async (t) => {
+  const mock = createMockHttp(t);
+  const attrs = {
+    request_id: "interview-42",
+    confirm: true,
+    messages: [
+      { from: "teammate", text: "We export every Friday." },
+      { from: "customer", text: "Need a calendar for me@example.org" },
+      { from: "assistant", text: "I can share a sample." },
+    ],
+  };
+  const original = JSON.parse(JSON.stringify(attrs));
+  mock.on("POST", "/insights/extractions", {
+    status: 200,
+    body: { extraction: { status: "queued" } },
+  });
+
+  const result = await makeClient().insights.extract(attrs);
+
+  assert.deepEqual(result, { status: "queued" });
+  assert.deepEqual(attrs, original);
+  assert.equal(mock.requests.length, 1);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, "/insights/extractions");
+  assert.equal(request.url, "https://api.getgist.com/insights/extractions");
+  assert.equal(request.url.includes("?"), false);
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(original));
+  const parsed = JSON.parse(request.text());
+  assert.deepEqual(Object.keys(parsed), ["request_id", "confirm", "messages"]);
+  assert.equal(parsed.request_id, "interview-42");
+  assert.equal(parsed.confirm, true);
+  assert.deepEqual(
+    parsed.messages.map((message) => [message.from, message.text]),
+    [
+      ["teammate", "We export every Friday."],
+      ["customer", "Need a calendar for me@example.org"],
+      ["assistant", "I can share a sample."],
+    ],
+  );
+  assert.equal(mock.requests.filter((entry) => entry.method === "GET").length, 0);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-398 insights.extract keeps confirmation and caller request ID explicit and surfaces errors and retries without leaks", async (t) => {
+  const mock = createMockHttp(t);
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const pauses = [];
+  const credential = "secret-extract-token";
+  const readonlyToken = "sk-gist-read-only";
+  const client = new GistClient({ accessToken: credential });
+  const readonly = new GistClient({ accessToken: readonlyToken });
+  const retrying = new GistClient({
+    accessToken: credential,
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const messages = [
+    { from: "teammate", text: "We export every Friday." },
+    { from: "customer", text: "Private transcript detail for review." },
+    { from: "assistant", text: "I can share a sample." },
+  ];
+  const validAttrs = { request_id: "interview-42", confirm: true, messages };
+  const missingConfirm = { request_id: "missing-confirm-42", messages };
+  const falseConfirm = {
+    request_id: "false-confirm-42",
+    confirm: false,
+    messages,
+  };
+  const missingId = { confirm: true, messages };
+  const conflictAttrs = {
+    request_id: "interview-42",
+    confirm: true,
+    messages: [{ from: "customer", text: "Different transcript detail." }],
+  };
+  const retryAttrs = { request_id: "retry-42", confirm: true, messages };
+  const failAttrs = { request_id: "fail-42", confirm: true, messages };
+  const timeoutAttrs = { request_id: "timeout-42", confirm: true, messages };
+  const originalMessages = JSON.parse(JSON.stringify(messages));
+  const invalid = {
+    errors: [{ code: "invalid_record", message: "Invalid Feedback parameters" }],
+  };
+  const readOnlyError = {
+    errors: [{ code: "action_forbidden", message: "This API key is read only" }],
+  };
+  const conflict = {
+    errors: [
+      {
+        code: "not_unique",
+        field: "request_id",
+        value: null,
+        message: "Request already used",
+      },
+    ],
+  };
+  const rateLimit = { message: "Too many requests" };
+  const completed = {
+    status: "completed",
+    candidates: [{ quote: "Need a calendar" }],
+  };
+  const unavailable = { status: "error", errors: "Unavailable" };
+  const errors = [];
+  mock.on("POST", "/insights/extractions", [
+    { status: 422, body: invalid },
+    { status: 422, body: invalid },
+    { status: 422, body: invalid },
+    { status: 403, body: readOnlyError },
+    { status: 409, body: conflict },
+    { status: 429, body: rateLimit },
+    { status: 200, body: { extraction: completed } },
+    { status: 503, body: unavailable },
+    { fail: timeout, phase: "request" },
+  ]);
+
+  for (const [attrs, absentKey, check] of [
+    [missingConfirm, "confirm", (parsed) => assert.equal(parsed.confirm, undefined)],
+    [
+      falseConfirm,
+      null,
+      (parsed) => {
+        assert.equal(Object.hasOwn(parsed, "confirm"), true);
+        assert.equal(parsed.confirm, false);
+      },
+    ],
+    [missingId, "request_id", (parsed) => assert.equal(parsed.request_id, undefined)],
+  ]) {
+    const text = JSON.stringify(attrs);
+    await rejectsWith(
+      () => client.insights.extract(attrs),
+      UnprocessableEntityError,
+      "Invalid Feedback parameters",
+      (error) => {
+        errors.push(error);
+        assert.equal(error.status, 422);
+        assert.equal(error.code, "invalid_record");
+      },
+    );
+    const request = mock.requests.at(-1);
+    assert.equal(request.text(), text);
+    const parsed = JSON.parse(request.text());
+    if (absentKey) assert.equal(Object.hasOwn(parsed, absentKey), false);
+    check(parsed);
+  }
+
+  await rejectsWith(
+    () => readonly.insights.extract(validAttrs),
+    PermissionError,
+    "This API key is read only",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+
+  await assert.rejects(
+    () => retrying.insights.extract(conflictAttrs),
+    (error) => {
+      assert.equal(error.constructor, ApiError);
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "not_unique");
+      assert.equal(error.errors[0].field, "request_id");
+      assert.equal(error.message, "Request already used");
+      assert.deepEqual(error.errors, conflict.errors);
+      errors.push(error);
+      return true;
+    },
+  );
+
+  const retried = await retrying.insights.extract(retryAttrs);
+  assert.deepEqual(retried, completed);
+  assert.deepEqual(pauses, [1]);
+
+  await rejectsWith(
+    () => retrying.insights.extract(failAttrs),
+    ServerError,
+    "Unavailable",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 503);
+    },
+  );
+  await assert.rejects(
+    () => retrying.insights.extract(timeoutAttrs),
+    (error) => {
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      errors.push(error);
+      return true;
+    },
+  );
+
+  assert.deepEqual(messages, originalMessages);
+  assert.equal(mock.requests.length, 9);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.headers.authorization]),
+    [
+      ["POST", "/insights/extractions", `Bearer ${credential}`],
+      ["POST", "/insights/extractions", `Bearer ${credential}`],
+      ["POST", "/insights/extractions", `Bearer ${credential}`],
+      ["POST", "/insights/extractions", `Bearer ${readonlyToken}`],
+      ["POST", "/insights/extractions", `Bearer ${credential}`],
+      ["POST", "/insights/extractions", `Bearer ${credential}`],
+      ["POST", "/insights/extractions", `Bearer ${credential}`],
+      ["POST", "/insights/extractions", `Bearer ${credential}`],
+      ["POST", "/insights/extractions", `Bearer ${credential}`],
+    ],
+  );
+  assert.deepEqual(
+    mock.requests.map((request) => request.text()),
+    [
+      JSON.stringify(missingConfirm),
+      JSON.stringify(falseConfirm),
+      JSON.stringify(missingId),
+      JSON.stringify(validAttrs),
+      JSON.stringify(conflictAttrs),
+      JSON.stringify(retryAttrs),
+      JSON.stringify(retryAttrs),
+      JSON.stringify(failAttrs),
+      JSON.stringify(timeoutAttrs),
+    ],
+  );
+  assert.equal(mock.requests.filter((entry) => entry.text() === JSON.stringify(failAttrs)).length, 1);
+  assert.equal(mock.requests.filter((entry) => entry.text() === JSON.stringify(timeoutAttrs)).length, 1);
+  for (const request of mock.requests) {
+    assert.equal(request.url.includes("?"), false);
+    assert.equal(request.headers["content-type"], "application/json");
+  }
+  assert.equal(mock.requests.filter((entry) => entry.method === "GET").length, 0);
+
+  const diagnostics = [
+    inspect(client),
+    inspect(client.insights, { depth: null, showHidden: true }),
+    inspect(readonly),
+    inspect(readonly.insights, { depth: null, showHidden: true }),
+    inspect(retrying),
+    inspect(retrying.insights, { depth: null, showHidden: true }),
+    String(client),
+    String(client.insights),
+    ...errors.flatMap((error) => [
+      String(error),
+      error.message,
+      error.stack ?? "",
+      inspect(error, { depth: null, showHidden: true }),
+      JSON.stringify(error),
+    ]),
+  ];
+  const secrets = [
+    credential,
+    readonlyToken,
+    ...messages.map((message) => message.text),
+  ];
+  for (const diagnostic of diagnostics) {
+    for (const secret of secrets) {
+      assert.equal(diagnostic.includes(secret), false);
+    }
+  }
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-399 insights.extraction fetches an extraction by opaque request ID in any state and unwraps the extraction envelope [op:insights.extraction]", async (t) => {
+  const mock = createMockHttp(t);
+  const opaquePath = "/insights/extractions/interview%2F42%20%2B%40%2Ev1";
+  const running = { status: "running", candidates: [] };
+  const completed = {
+    status: "completed",
+    candidates: [{ quote: "Need a calendar", from: "customer" }],
+  };
+  const failed = { status: "failed", error: "outcome_unknown" };
+  mock.on("GET", opaquePath, {
+    status: 200,
+    body: { extraction: running },
+  });
+  mock.on("GET", "/insights/extractions/interview-42", {
+    status: 200,
+    body: { extraction: completed },
+  });
+  mock.on("GET", "/insights/extractions/failed-42", {
+    status: 200,
+    body: { extraction: failed },
+  });
+  const client = makeClient();
+
+  assert.deepEqual(await client.insights.extraction("interview/42 +@.v1"), running);
+  assert.deepEqual(await client.insights.extraction("interview-42"), completed);
+  assert.deepEqual(await client.insights.extraction("failed-42"), failed);
+
+  assert.equal(mock.requests.length, 3);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path]),
+    [
+      ["GET", opaquePath],
+      ["GET", "/insights/extractions/interview-42"],
+      ["GET", "/insights/extractions/failed-42"],
+    ],
+  );
+  for (const request of mock.requests) {
+    assert.equal(request.url.includes("?"), false);
+    assert.equal(request.headers.authorization, "Bearer tok");
+    assert.equal("content-type" in request.headers, false);
+    assert.equal(request.text(), "");
+  }
+  assert.equal(mock.requests.filter((entry) => entry.method === "POST").length, 0);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-400 insights.extraction scopes results to the same full key and surfaces permission, missing, validation and retry rules", async (t) => {
+  const mock = createMockHttp(t);
+  const pauses = [];
+  const fullKey = "full-key-one";
+  const readonlyToken = "sk-gist-read-only";
+  const otherKey = "other-full-key";
+  const oauthToken = "oauth-no-extraction";
+  const retryKey = "full-key-retry";
+  const client = new GistClient({ accessToken: fullKey });
+  const readonly = new GistClient({ accessToken: readonlyToken });
+  const other = new GistClient({ accessToken: otherKey });
+  const oauth = new GistClient({ accessToken: oauthToken });
+  const retrying = new GistClient({
+    accessToken: retryKey,
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const completed = {
+    status: "completed",
+    candidates: [{ quote: "Need a calendar" }],
+  };
+  const forbidden = {
+    errors: [{ code: "action_forbidden", message: "Feedback access denied" }],
+  };
+  const missing = {
+    errors: [
+      {
+        code: "not_found",
+        field: null,
+        value: null,
+        message: "Couldn't find InsightExtraction",
+      },
+    ],
+  };
+  const invalid = {
+    errors: [{ code: "invalid_record", message: "Invalid Feedback parameters" }],
+  };
+  const unauthorized = {
+    errors: [{ code: "authentication_failed", message: "Invalid access token" }],
+  };
+  const unavailable = { status: "error", errors: "Unavailable" };
+  const queued = { status: "queued" };
+  const errors = [];
+  mock.on("GET", "/insights/extractions/shared-42", [
+    { status: 200, body: { extraction: completed } },
+    { status: 403, body: forbidden },
+    { status: 404, body: missing },
+  ]);
+  mock.on("GET", "/insights/extractions/bad%2Eid", {
+    status: 422,
+    body: invalid,
+  });
+  mock.on("GET", "/insights/extractions/oauth-42", {
+    status: 401,
+    body: unauthorized,
+  });
+  mock.on("GET", "/insights/extractions/retry-42", [
+    { status: 503, body: unavailable },
+    { status: 200, body: { extraction: queued } },
+  ]);
+
+  assert.deepEqual(await client.insights.extraction("shared-42"), completed);
+  await rejectsWith(
+    () => readonly.insights.extraction("shared-42"),
+    PermissionError,
+    "Feedback access denied",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+  await rejectsWith(
+    () => other.insights.extraction("shared-42"),
+    NotFoundError,
+    "Couldn't find InsightExtraction",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 404);
+      assert.equal(error.code, "not_found");
+    },
+  );
+  await rejectsWith(
+    () => client.insights.extraction("bad.id"),
+    UnprocessableEntityError,
+    "Invalid Feedback parameters",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "invalid_record");
+    },
+  );
+  await rejectsWith(
+    () => oauth.insights.extraction("oauth-42"),
+    AuthenticationError,
+    "Invalid access token",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 401);
+      assert.equal(error.code, "authentication_failed");
+    },
+  );
+  assert.deepEqual(await retrying.insights.extraction("retry-42"), queued);
+  assert.equal(pauses.length, 1);
+  assert.ok(pauses[0] >= 0.5 && pauses[0] <= 0.625);
+
+  assert.equal(mock.requests.length, 7);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.headers.authorization]),
+    [
+      ["GET", "/insights/extractions/shared-42", `Bearer ${fullKey}`],
+      ["GET", "/insights/extractions/shared-42", `Bearer ${readonlyToken}`],
+      ["GET", "/insights/extractions/shared-42", `Bearer ${otherKey}`],
+      ["GET", "/insights/extractions/bad%2Eid", `Bearer ${fullKey}`],
+      ["GET", "/insights/extractions/oauth-42", `Bearer ${oauthToken}`],
+      ["GET", "/insights/extractions/retry-42", `Bearer ${retryKey}`],
+      ["GET", "/insights/extractions/retry-42", `Bearer ${retryKey}`],
+    ],
+  );
+  for (const request of mock.requests) {
+    assert.equal(request.url.includes("?"), false);
+    assert.equal("content-type" in request.headers, false);
+    assert.equal(request.text(), "");
+  }
+  assert.equal(mock.requests.filter((entry) => entry.method === "POST").length, 0);
+
+  const diagnostics = [
+    inspect(client),
+    inspect(client.insights, { depth: null, showHidden: true }),
+    inspect(readonly),
+    inspect(readonly.insights, { depth: null, showHidden: true }),
+    inspect(other),
+    inspect(other.insights, { depth: null, showHidden: true }),
+    inspect(oauth),
+    inspect(oauth.insights, { depth: null, showHidden: true }),
+    inspect(retrying),
+    inspect(retrying.insights, { depth: null, showHidden: true }),
+    ...errors.flatMap((error) => [
+      String(error),
+      error.message,
+      error.stack ?? "",
+      inspect(error, { depth: null, showHidden: true }),
+      JSON.stringify(error),
+    ]),
+  ];
+  for (const diagnostic of diagnostics) {
+    for (const credential of [
+      fullKey,
+      readonlyToken,
+      otherKey,
+      oauthToken,
+      retryKey,
+    ]) {
+      assert.equal(diagnostic.includes(credential), false);
+    }
+  }
+  assert.equal(mock.unexpected.length, 0);
+});
+
 test("insights resource is stable and rejects invalid ids and non-object attributes before I/O", async (t) => {
   const mock = createMockHttp(t);
   const token = "secret-insights-token";
@@ -463,6 +932,8 @@ test("insights resource is stable and rejects invalid ids and non-object attribu
   assert.equal(Object.getPrototypeOf(client.insights), Object.prototype);
   assert.deepEqual(Object.keys(client.insights).sort(), [
     "create",
+    "extract",
+    "extraction",
     "find",
     "list",
     "update",
@@ -496,6 +967,22 @@ test("insights resource is stable and rejects invalid ids and non-object attribu
       message,
     );
   }
+  for (const [invalid, ErrorClass, message] of [
+    [null, TypeError, "request_id is required"],
+    [undefined, TypeError, "request_id is required"],
+    ["", RangeError, "request_id is required"],
+    [" ", RangeError, "request_id is required"],
+    [".", RangeError, "request_id is invalid"],
+    ["..", RangeError, "request_id is invalid"],
+    [true, TypeError, "request_id must be a string or integer"],
+    [1.5, TypeError, "request_id must be a string or integer"],
+  ]) {
+    await rejectsWith(
+      () => client.insights.extraction(invalid),
+      ErrorClass,
+      message,
+    );
+  }
   for (const bad of ["bad", null, []]) {
     await rejectsWith(
       () => client.insights.create(bad),
@@ -504,6 +991,11 @@ test("insights resource is stable and rejects invalid ids and non-object attribu
     );
     await rejectsWith(
       () => client.insights.update(42, bad),
+      TypeError,
+      "attributes must be an object",
+    );
+    await rejectsWith(
+      () => client.insights.extract(bad),
       TypeError,
       "attributes must be an object",
     );
@@ -520,25 +1012,34 @@ test("insights resource is stable and rejects invalid ids and non-object attribu
 test("insights percent-encodes path segments once", async (t) => {
   const mock = createMockHttp(t);
   const url = "/insights/a%2Fb%20%2B%40";
+  const extractionUrl = "/insights/extractions/a%2Fb%20%2B%40";
+  const extraction = { status: "queued" };
   mock.on("GET", url, { status: 200, body: { insight } });
   mock.on("PATCH", url, {
     status: 200,
     body: { insight },
   });
+  mock.on("GET", extractionUrl, {
+    status: 200,
+    body: { extraction },
+  });
   const client = makeClient();
 
   assert.deepEqual(await client.insights.find("a/b +@"), insight);
   assert.deepEqual(await client.insights.update("a/b +@", { kind: "asked" }), insight);
+  assert.deepEqual(await client.insights.extraction("a/b +@"), extraction);
 
-  assert.equal(mock.requests.length, 2);
+  assert.equal(mock.requests.length, 3);
   assert.deepEqual(
     mock.requests.map((request) => [request.method, request.path, request.text()]),
     [
       ["GET", url, ""],
       ["PATCH", url, JSON.stringify({ kind: "asked" })],
+      ["GET", extractionUrl, ""],
     ],
   );
   assert.equal(mock.requests[0].url, `https://api.getgist.com${url}`);
+  assert.equal(mock.requests[2].url, `https://api.getgist.com${extractionUrl}`);
   assert.equal(mock.unexpected.length, 0);
 });
 

@@ -79,6 +79,12 @@ import {
   type IdeaUpdateInput,
   type Insight,
   type InsightCreateInput,
+  type InsightExtractInput,
+  type InsightExtraction,
+  type InsightExtractionCandidate,
+  type InsightExtractionMessage,
+  type InsightExtractionMessageRole,
+  type InsightExtractionStatus,
   type InsightKind,
   type InsightListParams,
   type InsightOrigin,
@@ -819,6 +825,52 @@ async function typeChecks(): Promise<void> {
     client.insights.update(42, insightUpdateInput);
   const clearedInsight: Promise<Insight> =
     client.insights.update("42", { idea_id: null, source_url: null });
+  const insightExtractionMessageRole: InsightExtractionMessageRole = "customer";
+  const insightExtractionMessages: InsightExtractionMessage[] = [
+    { from: "teammate", text: "We export every Friday." },
+    {
+      from: insightExtractionMessageRole,
+      text: "Need a calendar for me@example.org",
+    },
+    { from: "assistant", text: "I can share a sample." },
+  ];
+  const insightExtractInput: InsightExtractInput = {
+    request_id: "interview-42",
+    confirm: true,
+    messages: insightExtractionMessages,
+  };
+  const extractionRequest: Promise<InsightExtraction> =
+    client.insights.extract(insightExtractInput);
+  const extractionByString: Promise<InsightExtraction> =
+    client.insights.extraction("interview-42");
+  const extractionByNumber: Promise<InsightExtraction> =
+    client.insights.extraction(42);
+  const insightExtractionStatus: InsightExtractionStatus = "completed";
+  const insightExtractionCandidate: InsightExtractionCandidate = {
+    quote: "Need a calendar",
+    from: "customer",
+    message: 0,
+    kind: "asked",
+  };
+  const insightExtraction: InsightExtraction = {
+    status: insightExtractionStatus,
+    candidates: [insightExtractionCandidate],
+    error: "outcome_unknown",
+    custom_server_field: "kept",
+  };
+  const queuedInsightExtraction: InsightExtraction = { status: "queued" };
+  const failedInsightExtraction: InsightExtraction = {
+    status: "failed",
+    error: "outcome_unknown",
+  };
+  const extractionStatus: InsightExtractionStatus = insightExtraction.status;
+  const extractionCandidates: InsightExtractionCandidate[] | undefined =
+    insightExtraction.candidates;
+  const extractionError: string | undefined = insightExtraction.error;
+  const extractionExtension: unknown = insightExtraction.custom_server_field;
+  // @ts-expect-error candidates may be absent and must be narrowed
+  const requiredExtractionCandidates: InsightExtractionCandidate[] =
+    insightExtraction.candidates;
   const insightResponse: Insight = {
     id: 42,
     origin: "external",
@@ -1044,6 +1096,22 @@ async function typeChecks(): Promise<void> {
   void insightUpdateInput;
   void updatedInsight;
   void clearedInsight;
+  void insightExtractionMessageRole;
+  void insightExtractionMessages;
+  void insightExtractInput;
+  void extractionRequest;
+  void extractionByString;
+  void extractionByNumber;
+  void insightExtractionStatus;
+  void insightExtractionCandidate;
+  void insightExtraction;
+  void queuedInsightExtraction;
+  void failedInsightExtraction;
+  void extractionStatus;
+  void extractionCandidates;
+  void extractionError;
+  void extractionExtension;
+  void requiredExtractionCandidates;
   void insightResponse;
   void insightResponseWithNulls;
   void insightId;
@@ -1402,6 +1470,28 @@ async function typeChecks(): Promise<void> {
   void client.insights.update(42, { idea_id: "7" });
   // @ts-expect-error insights.update source_url must be a string or null
   void client.insights.update(42, { source_url: 12 });
+  // @ts-expect-error insights.extract requires attributes
+  void client.insights.extract();
+  // @ts-expect-error insights.extract requires request_id
+  void client.insights.extract({ confirm: true, messages: [{ from: "customer", text: "Need a calendar" }] });
+  // @ts-expect-error insights.extract requires confirm
+  void client.insights.extract({ request_id: "interview-42", messages: [{ from: "customer", text: "Need a calendar" }] });
+  // @ts-expect-error insights.extract confirm must be true
+  void client.insights.extract({ request_id: "interview-42", confirm: false, messages: [{ from: "customer", text: "Need a calendar" }] });
+  // @ts-expect-error insights.extract requires messages
+  void client.insights.extract({ request_id: "interview-42", confirm: true });
+  // @ts-expect-error insights.extract request_id must be a string
+  void client.insights.extract({ request_id: 42, confirm: true, messages: [{ from: "customer", text: "Need a calendar" }] });
+  // @ts-expect-error insights.extract message from must be a supported role
+  void client.insights.extract({ request_id: "interview-42", confirm: true, messages: [{ from: "system", text: "Need a calendar" }] });
+  // @ts-expect-error insights.extract message text must be a string
+  void client.insights.extract({ request_id: "interview-42", confirm: true, messages: [{ from: "customer", text: 42 }] });
+  // @ts-expect-error insights.extract attributes must be an object
+  void client.insights.extract("bad");
+  // @ts-expect-error insights.extraction requires a string or integer request ID
+  void client.insights.extraction(true);
+  // @ts-expect-error insights.extraction requires a request ID
+  void client.insights.extraction();
   // @ts-expect-error conversations.convertToTicket requires ticket_type_id
   void client.conversations.convertToTicket(42, {});
   // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id

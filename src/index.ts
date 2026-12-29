@@ -237,6 +237,12 @@ export type {
 export type {
   Insight,
   InsightCreateInput,
+  InsightExtractInput,
+  InsightExtraction,
+  InsightExtractionCandidate,
+  InsightExtractionMessage,
+  InsightExtractionMessageRole,
+  InsightExtractionStatus,
   InsightKind,
   InsightListParams,
   InsightOrigin,

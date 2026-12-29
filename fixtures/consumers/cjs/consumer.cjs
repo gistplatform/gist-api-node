@@ -87,6 +87,8 @@ assert.equal(typeof client.insights.list, "function");
 assert.equal(typeof client.insights.find, "function");
 assert.equal(typeof client.insights.create, "function");
 assert.equal(typeof client.insights.update, "function");
+assert.equal(typeof client.insights.extract, "function");
+assert.equal(typeof client.insights.extraction, "function");
 assert.equal(typeof client.conversations.convertToTicket, "function");
 assert.equal(typeof client.ecommerce.orders.update, "function");
 
