@@ -794,7 +794,7 @@ const assigned = await client.tickets.assign(7, {
 const cleared = await client.tickets.assign(7, { assignee_id: null });
 const snoozed = await client.tickets.changeStatus(7, {
   state: "snoozed",
-  snooze_until: 1_800_000_000,
+  snooze_until: Math.floor(Date.now() / 1000) + 3600,
   email: "ada@example.com",
 });
 ```
