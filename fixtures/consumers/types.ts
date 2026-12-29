@@ -380,6 +380,15 @@ async function typeChecks(): Promise<void> {
   const ticketSearchDefaultPage: Promise<Page<Ticket>> =
     client.tickets.search();
   const ticketContact: TicketContactIdentifier = { email: "ada@example.com" };
+  // @ts-expect-error a contact must have exactly one identifier
+  const ambiguousContact: TicketContactIdentifier = { id: 42, email: "a@example.com" };
+  // @ts-expect-error ticket contact user_id is a string
+  const numericUser: TicketContactIdentifier = { user_id: 42 };
+  // @ts-expect-error a bot may act on a ticket but cannot send its first message
+  const botSender: TicketMessageFrom = { type: "bot" };
+  void ambiguousContact;
+  void numericUser;
+  void botSender;
   const ticketMessageFrom: TicketMessageFrom = { type: "contact" };
   const ticketMessage: TicketMessageInput = {
     body: "I was charged twice",

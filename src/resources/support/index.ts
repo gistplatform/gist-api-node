@@ -133,28 +133,22 @@ export interface TicketFilterBlock {
 
 export type TicketFilterQuery = TicketFilterBlock[];
 
-interface TicketContactFields {
-  id?: string | number;
-  user_id?: string | number;
-  email?: string;
-  [key: string]: unknown;
-}
+export type TicketContactIdentifier =
+  | { id: string | number; user_id?: never; email?: never }
+  | { id?: never; user_id: string; email?: never }
+  | { id?: never; user_id?: never; email: string };
 
-export type TicketContactIdentifier = TicketContactFields &
-  (
-    | { id: string | number }
-    | { user_id: string | number }
-    | { email: string }
-  );
+type TicketTeammate =
+  | { type?: "teammate"; teammate_id: string | number; email?: never }
+  | { type?: "teammate"; email: string; teammate_id?: never };
 
-export interface TicketMessageFrom {
-  type?: "contact" | "teammate" | "bot" | string;
-  id?: string | number;
-  user_id?: string | number;
-  email?: string;
-  teammate_id?: number;
-  [key: string]: unknown;
-}
+export type TicketMessageFrom =
+  | TicketTeammate
+  | ({ type: "contact" } & (TicketContactIdentifier | {
+      id?: never;
+      user_id?: never;
+      email?: never;
+    }));
 
 export interface TicketMessageInput {
   body: string;
@@ -162,12 +156,7 @@ export interface TicketMessageInput {
   [key: string]: unknown;
 }
 
-export interface TicketActorFrom {
-  type?: "bot" | "teammate" | string;
-  email?: string;
-  teammate_id?: number;
-  [key: string]: unknown;
-}
+export type TicketActorFrom = TicketTeammate | { type: "bot" };
 
 export interface TicketWriteFields {
   ticket_type_id?: number;
