@@ -95,6 +95,9 @@ import {
   type InsightsResources,
   type InsightUpdateInput,
   type NewsItem,
+  type NewsShippingPreview,
+  type NewsShippingPreviewChange,
+  type NewsShippingPreviewInput,
   type NotesResource,
   type PeopleResources,
   type Post,
@@ -1095,6 +1098,39 @@ async function typeChecks(): Promise<void> {
   const postStatusPreviewResult: PostStatusPreview = await postStatusPreview;
   const postStatusPreviewReview: string = postStatusPreviewResult.review;
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
+  const shippingPreviewInput: NewsShippingPreviewInput = {
+    idea_ids: [42, 57],
+    ship_posts_on_publish: false,
+  };
+  const shippingPreview: Promise<NewsShippingPreview> =
+    client.newsItems.shippingPreview(3, shippingPreviewInput);
+  const shippingPreviewByString: Promise<NewsShippingPreview> =
+    client.newsItems.shippingPreview("3", { idea_ids: [57, 42] });
+  const shippingPreviewResponse: NewsShippingPreview = {
+    review: "shipping-review-token-3",
+    changes: [
+      {
+        topic_id: 42,
+        idea: "open",
+        next_idea: "shipped",
+        post: "planned",
+        next_post: "planned",
+        state: "published",
+        live_title: "Export reports",
+        can_update_both: true,
+        notification: "followers",
+        stops_release: false,
+        shared_release: false,
+        server_note: "kept",
+      },
+    ],
+    server_extra: "kept",
+  };
+  const shippingPreviewChange: NewsShippingPreviewChange =
+    shippingPreviewResponse.changes[0];
+  const shippingPreviewReview: string = shippingPreviewResponse.review;
+  const shippingPreviewExtension: unknown =
+    shippingPreviewResponse.server_extra;
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
     domain: "https://shop.example.com",
@@ -1367,6 +1403,13 @@ async function typeChecks(): Promise<void> {
   void postStatusPreviewResult;
   void postStatusPreviewReview;
   void newsItem;
+  void shippingPreviewInput;
+  void shippingPreview;
+  void shippingPreviewByString;
+  void shippingPreviewResponse;
+  void shippingPreviewChange;
+  void shippingPreviewReview;
+  void shippingPreviewExtension;
   void store;
   void storeInput;
   void conversationsPage;
@@ -1836,6 +1879,20 @@ async function typeChecks(): Promise<void> {
   void client.posts.changeStatus(8, { ...postChangeStatusInput, status: "blocked" });
   // @ts-expect-error posts.changeStatus update_both must be boolean
   void client.posts.changeStatus(8, { ...postChangeStatusInput, update_both: "no" });
+  // @ts-expect-error newsItems.shippingPreview requires a string or integer news center id
+  void client.newsItems.shippingPreview(true, shippingPreviewInput);
+  // @ts-expect-error newsItems.shippingPreview requires attributes
+  void client.newsItems.shippingPreview(3);
+  // @ts-expect-error newsItems.shippingPreview attributes must be an object
+  void client.newsItems.shippingPreview(3, "bad");
+  // @ts-expect-error newsItems.shippingPreview requires idea_ids
+  void client.newsItems.shippingPreview(3, { ship_posts_on_publish: false });
+  // @ts-expect-error newsItems.shippingPreview idea_ids must be an array of ids
+  void client.newsItems.shippingPreview(3, { idea_ids: "42" });
+  // @ts-expect-error newsItems.shippingPreview ship_posts_on_publish must be boolean
+  void client.newsItems.shippingPreview(3, { idea_ids: [42], ship_posts_on_publish: "false" });
+  // @ts-expect-error newsItems.shippingPreview rejects shipping_review
+  void client.newsItems.shippingPreview(3, { idea_ids: [42], shipping_review: "never-send" });
   // @ts-expect-error conversations.convertToTicket requires ticket_type_id
   void client.conversations.convertToTicket(42, {});
   // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id

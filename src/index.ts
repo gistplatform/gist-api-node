@@ -205,6 +205,9 @@ export type {
   NewsItemUpdateRequest,
   NewsItems,
   NewsItemsListParams,
+  NewsShippingPreview,
+  NewsShippingPreviewChange,
+  NewsShippingPreviewInput,
 } from "./bindings/content.js";
 export type {
   Idea,

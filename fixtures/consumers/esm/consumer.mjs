@@ -105,6 +105,7 @@ assert.equal(typeof client.posts.publish, "function");
 assert.equal(typeof client.posts.unpublish, "function");
 assert.equal(typeof client.posts.statusPreview, "function");
 assert.equal(typeof client.posts.changeStatus, "function");
+assert.equal(typeof client.newsItems.shippingPreview, "function");
 assert.equal(typeof client.conversations.convertToTicket, "function");
 assert.equal(typeof client.ecommerce.orders.update, "function");
 

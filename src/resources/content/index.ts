@@ -467,6 +467,34 @@ export interface NewsItemDeleteResult {
   [key: string]: unknown;
 }
 
+export interface NewsShippingPreviewChange {
+  topic_id: number;
+  idea: string;
+  next_idea: string;
+  post: string | null;
+  next_post: string | null;
+  state: string | null;
+  live_title: string | null;
+  can_update_both: boolean;
+  notification: string;
+  stops_release: boolean;
+  shared_release: boolean;
+  [key: string]: unknown;
+}
+
+export interface NewsShippingPreview {
+  review: string;
+  changes: NewsShippingPreviewChange[];
+  [key: string]: unknown;
+}
+
+export interface NewsShippingPreviewInput {
+  idea_ids: (number | string)[];
+  ship_posts_on_publish?: boolean;
+  shipping_review?: never;
+  [key: string]: unknown;
+}
+
 export interface Articles {
   list(params?: ArticlesListParams): Promise<Page<Article>>;
   find(id: string | number): Promise<Article>;
@@ -538,6 +566,10 @@ export interface NewsItems {
     newsCenterId: string | number,
     id: string | number,
   ): Promise<NewsItemDeleteResult>;
+  shippingPreview(
+    newsCenterId: string | number,
+    attrs: NewsShippingPreviewInput,
+  ): Promise<NewsShippingPreview>;
 }
 
 export interface ContentResources {
@@ -611,6 +643,17 @@ function newsItemPath(newsCenterId: unknown, id: unknown): string {
   const centerId = requireId(newsCenterId, "news_center_id");
   const itemId = requireId(id);
   return path("news_centers", centerId, "news_items", itemId);
+}
+
+function assertNoShippingReview(attrs: Record<string, unknown>): void {
+  for (const key of Reflect.ownKeys(attrs)) {
+    if (
+      key === "shipping_review" ||
+      (typeof key === "symbol" && key.description === "shipping_review")
+    ) {
+      throw new RangeError("shipping_review is not accepted");
+    }
+  }
 }
 
 function normalizeUploadOptions(
@@ -966,6 +1009,17 @@ export function createContentResources(transport: Transport): ContentResources {
         transport,
         newsItemPath(newsCenterId, id),
       );
+    },
+    async shippingPreview(newsCenterId, attrs) {
+      const base = newsItemsPath(newsCenterId);
+      const body = mergeAttributes(attrs);
+      assertNoShippingReview(body);
+      const response = await transport.request(
+        "POST",
+        `${base}/shipping_preview`,
+        { body, expect: "preview" },
+      );
+      return unwrap(response, "preview") as NewsShippingPreview;
     },
   };
 
