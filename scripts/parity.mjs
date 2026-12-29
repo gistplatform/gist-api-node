@@ -8,11 +8,23 @@ const ROOT = resolve(SCRIPT_DIR, '..');
 const INVENTORY_PATH = resolve(SCRIPT_DIR, 'inventory.json');
 const CASE_PATTERN = /^(?:CORE|RES)-\d{3}$/;
 
-export const OPERATION_COUNT = 130;
-export const EXPECTED_CASES = Object.freeze([
-  ...Array.from({ length: 132 }, (_, index) => `CORE-${String(index + 1).padStart(3, '0')}`),
-  ...Array.from({ length: 310 }, (_, index) => `RES-${String(index + 1).padStart(3, '0')}`),
+function caseRange(prefix, first, last) {
+  return Array.from(
+    { length: last - first + 1 },
+    (_, index) => `${prefix}-${String(first + index).padStart(3, '0')}`,
+  );
+}
+
+export const OPERATION_COUNT = 189;
+export const EXPECTED_CASE_RANGES = Object.freeze([
+  Object.freeze({ prefix: 'CORE', first: 1, last: 132 }),
+  Object.freeze({ prefix: 'RES', first: 1, last: 428 }),
 ]);
+export const EXPECTED_CASES = Object.freeze(
+  EXPECTED_CASE_RANGES.flatMap(({ prefix, first, last }) =>
+    caseRange(prefix, first, last),
+  ),
+);
 
 export class ParityError extends Error {
   constructor(message) {

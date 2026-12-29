@@ -191,6 +191,115 @@ export interface CollectionDeleteResult {
   [key: string]: unknown;
 }
 
+export type CollectionContentItemType = "article" | "collection";
+
+export interface CollectionContentArticleItem {
+  type: "article";
+  id: number;
+  title: string;
+  language: string;
+  status: ArticleTranslationStatus;
+  position: number;
+  [key: string]: unknown;
+}
+
+export interface CollectionContentCollectionItem {
+  type: "collection";
+  id: number;
+  name: string;
+  position: number;
+  [key: string]: unknown;
+}
+
+export type CollectionContentItem =
+  | CollectionContentArticleItem
+  | CollectionContentCollectionItem;
+
+export interface CollectionContentsListParams {
+  language?: string;
+  page?: number;
+  per_page?: number;
+}
+
+export interface CollectionContentEntryObject {
+  type: CollectionContentItemType;
+  id: number;
+  [key: string]: unknown;
+}
+
+export type CollectionContentEntry = string | CollectionContentEntryObject;
+
+export interface CollectionContentsUpdateRequest {
+  order?: CollectionContentEntry[];
+  move?: CollectionContentEntry[];
+  remove?: CollectionContentEntry[];
+  position?: number;
+  [key: string]: unknown;
+}
+
+export interface CollectionContentsUpdateResult {
+  success: boolean;
+  [key: string]: unknown;
+}
+
+export type HelpCenterContentsListParams = CollectionContentsListParams;
+
+export type HelpCenterContentsUpdateRequest = CollectionContentsUpdateRequest;
+
+export type HelpCenterContentsUpdateResult = CollectionContentsUpdateResult;
+
+export type ArticleRedirectTargetType = "article" | "collection" | "help_center";
+
+export type ArticleRedirectStatus =
+  | "active"
+  | "source_published"
+  | "target_unavailable";
+
+export interface ArticleRedirect {
+  id: number;
+  source_id: number;
+  from_url: string;
+  locale: string;
+  target_type: ArticleRedirectTargetType;
+  target_id: number | null;
+  anchor: string | null;
+  target_title: string | null;
+  to_url: string | null;
+  status: ArticleRedirectStatus;
+  created_at: string;
+  updated_at: string;
+  [key: string]: unknown;
+}
+
+export interface ArticleRedirectsListParams {
+  page?: number;
+  per_page?: number;
+  locale?: string;
+  q?: string;
+}
+
+export interface ArticleRedirectCreateRequest {
+  from_url: string;
+  locale: string;
+  target_type: ArticleRedirectTargetType;
+  target_id?: number | null;
+  anchor?: string | null;
+  [key: string]: unknown;
+}
+
+export interface ArticleRedirectUpdateRequest {
+  target_type: ArticleRedirectTargetType;
+  target_id?: number | null;
+  anchor?: string | null;
+  [key: string]: unknown;
+}
+
+export interface ArticleRedirectDeleteResult {
+  id: number;
+  deleted: boolean;
+  [key: string]: unknown;
+}
+
 export interface Asset {
   url: string;
   content_type: string;
@@ -358,6 +467,34 @@ export interface NewsItemDeleteResult {
   [key: string]: unknown;
 }
 
+export interface NewsShippingPreviewChange {
+  topic_id: number;
+  idea: string;
+  next_idea: string;
+  post: string | null;
+  next_post: string | null;
+  state: string | null;
+  live_title: string | null;
+  can_update_both: boolean;
+  notification: string;
+  stops_release: boolean;
+  shared_release: boolean;
+  [key: string]: unknown;
+}
+
+export interface NewsShippingPreview {
+  review: string;
+  changes: NewsShippingPreviewChange[];
+  [key: string]: unknown;
+}
+
+export interface NewsShippingPreviewInput {
+  idea_ids: (number | string)[];
+  ship_posts_on_publish?: boolean;
+  shipping_review?: never;
+  [key: string]: unknown;
+}
+
 export interface Articles {
   list(params?: ArticlesListParams): Promise<Page<Article>>;
   find(id: string | number): Promise<Article>;
@@ -374,6 +511,31 @@ export interface Collections {
   create(attrs: CollectionCreateRequest): Promise<Collection>;
   update(id: string | number, attrs: CollectionUpdateRequest): Promise<Collection>;
   delete(id: string | number): Promise<CollectionDeleteResult>;
+  contents(
+    collectionId: string | number,
+    params?: CollectionContentsListParams,
+  ): Promise<Page<CollectionContentItem>>;
+  updateContents(
+    collectionId: string | number,
+    attrs: CollectionContentsUpdateRequest,
+  ): Promise<CollectionContentsUpdateResult>;
+}
+
+export interface HelpCenter {
+  contents(
+    params?: HelpCenterContentsListParams,
+  ): Promise<Page<CollectionContentItem>>;
+  updateContents(
+    attrs: HelpCenterContentsUpdateRequest,
+  ): Promise<HelpCenterContentsUpdateResult>;
+}
+
+export interface ArticleRedirects {
+  list(params?: ArticleRedirectsListParams): Promise<Page<ArticleRedirect>>;
+  find(id: string | number): Promise<ArticleRedirect>;
+  create(attrs: ArticleRedirectCreateRequest): Promise<ArticleRedirect>;
+  update(id: string | number, attrs: ArticleRedirectUpdateRequest): Promise<ArticleRedirect>;
+  delete(id: string | number): Promise<ArticleRedirectDeleteResult>;
 }
 
 export interface Assets {
@@ -404,11 +566,17 @@ export interface NewsItems {
     newsCenterId: string | number,
     id: string | number,
   ): Promise<NewsItemDeleteResult>;
+  shippingPreview(
+    newsCenterId: string | number,
+    attrs: NewsShippingPreviewInput,
+  ): Promise<NewsShippingPreview>;
 }
 
 export interface ContentResources {
   readonly articles: Articles;
   readonly collections: Collections;
+  readonly helpCenter: HelpCenter;
+  readonly articleRedirects: ArticleRedirects;
   readonly assets: Assets;
   readonly newsCenters: NewsCenters;
   readonly newsItems: NewsItems;
@@ -459,6 +627,14 @@ async function listPage<T>(
   return new Page<T>(transport, response, recordsKey);
 }
 
+function collectionContentsPath(collectionId: unknown): string {
+  return path(
+    "collections",
+    requireId(collectionId, "collection_id"),
+    "contents",
+  );
+}
+
 function newsItemsPath(newsCenterId: unknown): string {
   return path("news_centers", requireId(newsCenterId, "news_center_id"), "news_items");
 }
@@ -467,6 +643,17 @@ function newsItemPath(newsCenterId: unknown, id: unknown): string {
   const centerId = requireId(newsCenterId, "news_center_id");
   const itemId = requireId(id);
   return path("news_centers", centerId, "news_items", itemId);
+}
+
+function assertNoShippingReview(attrs: Record<string, unknown>): void {
+  for (const key of Reflect.ownKeys(attrs)) {
+    if (
+      key === "shipping_review" ||
+      (typeof key === "symbol" && key.description === "shipping_review")
+    ) {
+      throw new RangeError("shipping_review is not accepted");
+    }
+  }
 }
 
 function normalizeUploadOptions(
@@ -666,6 +853,84 @@ export function createContentResources(transport: Transport): ContentResources {
         path("collections", requireId(id)),
       );
     },
+    async contents(collectionId, params) {
+      return await listPage<CollectionContentItem>(
+        transport,
+        collectionContentsPath(collectionId),
+        "items",
+        params,
+      );
+    },
+    async updateContents(collectionId, attrs) {
+      return (await transport.request(
+        "PATCH",
+        collectionContentsPath(collectionId),
+        {
+          body: mergeAttributes(attrs),
+          expect: "success",
+        },
+      )) as CollectionContentsUpdateResult;
+    },
+  };
+
+  const helpCenter: HelpCenter = {
+    async contents(params) {
+      return await listPage<CollectionContentItem>(
+        transport,
+        "/help_center/contents",
+        "items",
+        params,
+      );
+    },
+    async updateContents(attrs) {
+      return (await transport.request("PATCH", "/help_center/contents", {
+        body: mergeAttributes(attrs),
+        expect: "success",
+      })) as HelpCenterContentsUpdateResult;
+    },
+  };
+
+  const articleRedirects: ArticleRedirects = {
+    async list(params) {
+      return await listPage<ArticleRedirect>(
+        transport,
+        "/article_redirects",
+        "redirects",
+        params,
+      );
+    },
+    async find(id) {
+      return await getEnvelope<ArticleRedirect>(
+        transport,
+        path("article_redirects", requireId(id)),
+        "redirect",
+      );
+    },
+    async create(attrs) {
+      return await sendEnvelope<ArticleRedirect>(
+        transport,
+        "POST",
+        "/article_redirects",
+        attrs,
+        "redirect",
+      );
+    },
+    async update(id, attrs) {
+      return await sendEnvelope<ArticleRedirect>(
+        transport,
+        "PATCH",
+        path("article_redirects", requireId(id)),
+        attrs,
+        "redirect",
+      );
+    },
+    async delete(id) {
+      return (await transport.request(
+        "DELETE",
+        path("article_redirects", requireId(id)),
+        { expect: "deleted" },
+      )) as ArticleRedirectDeleteResult;
+    },
   };
 
   const assets: Assets = {
@@ -745,7 +1010,26 @@ export function createContentResources(transport: Transport): ContentResources {
         newsItemPath(newsCenterId, id),
       );
     },
+    async shippingPreview(newsCenterId, attrs) {
+      const base = newsItemsPath(newsCenterId);
+      const body = mergeAttributes(attrs);
+      assertNoShippingReview(body);
+      const response = await transport.request(
+        "POST",
+        `${base}/shipping_preview`,
+        { body, expect: "preview" },
+      );
+      return unwrap(response, "preview") as NewsShippingPreview;
+    },
   };
 
-  return { articles, collections, assets, newsCenters, newsItems };
+  return {
+    articles,
+    collections,
+    helpCenter,
+    articleRedirects,
+    assets,
+    newsCenters,
+    newsItems,
+  };
 }

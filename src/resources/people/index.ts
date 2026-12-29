@@ -1,5 +1,9 @@
 import { Page } from "../../page.js";
 import type { Transport } from "../../transport.js";
+import type {
+  ConversationConvertToTicketInput,
+  Ticket,
+} from "../support/index.js";
 import {
   mergeAttributes,
   mergeForced,
@@ -575,6 +579,10 @@ export interface Conversations {
   ): Promise<Page<Conversation>>;
   find(id: PeopleId): Promise<Conversation>;
   create(attrs: ConversationCreateInput): Promise<Conversation>;
+  convertToTicket(
+    conversationId: PeopleId,
+    attrs: ConversationConvertToTicketInput,
+  ): Promise<Ticket>;
   update(id: PeopleId, attrs?: ConversationUpdateInput): Promise<Conversation>;
   delete(id: PeopleId): Promise<Conversation>;
   messages(
@@ -1140,6 +1148,15 @@ export function createResources(transport: Transport): PeopleResources {
         expect: "conversation",
       });
       return unwrap(body, "conversation") as Conversation;
+    },
+    async convertToTicket(conversationId, attrs) {
+      const validated = requireId(conversationId, "conversation_id");
+      const body = await transport.request(
+        "POST",
+        path("conversations", validated, "convert"),
+        { body: mergeAttributes(attrs), expect: "ticket" },
+      );
+      return unwrap(body, "ticket") as Ticket;
     },
     async update(id, attrs = {}) {
       const validated = requireId(id);

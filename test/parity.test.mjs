@@ -52,23 +52,86 @@ function makeContractMarkdown(operations, cases) {
   ].join('\n');
 }
 
-test('standalone inventory has 130 operations and 442 cases', () => {
+test('standalone inventory has 189 operations and 560 cases', () => {
   const inventory = loadInventory();
 
-  assert.equal(OPERATION_COUNT, 130);
-  assert.equal(inventory.operations.length, 130);
-  assert.equal(new Set(inventory.operations).size, 130);
+  assert.equal(OPERATION_COUNT, 189);
+  assert.equal(inventory.operations.length, 189);
+  assert.equal(new Set(inventory.operations).size, 189);
   assert.equal(inventory.operations[0], 'client.token_info');
-  assert.equal(inventory.operations.at(-1), 'ecommerce.carts.delete');
+  assert.equal(inventory.operations.at(-1), 'news_items.shipping_preview');
   assert.ok(inventory.operations.includes('contacts.find_by'));
   assert.ok(inventory.operations.includes('ecommerce.stores.list'));
+  for (const operation of [
+    'article_redirects.list',
+    'article_redirects.find',
+    'article_redirects.create',
+    'article_redirects.update',
+    'article_redirects.delete',
+    'collections.contents',
+    'collections.update_contents',
+    'help_center.contents',
+    'help_center.update_contents',
+    'ticket_types.list',
+    'ticket_types.find',
+    'ticket_states.list',
+    'tickets.list',
+    'tickets.find',
+    'tickets.search',
+    'tickets.create',
+    'conversations.convert_to_ticket',
+    'tickets.update',
+    'tickets.messages',
+    'tickets.add_note',
+    'tickets.assign',
+    'tickets.change_status',
+    'tickets.link',
+    'tickets.unlink',
+    'tickets.share',
+    'tickets.delete',
+    'ideas.list',
+    'ideas.find',
+    'ideas.create',
+    'ideas.update',
+    'ideas.status_preview',
+    'ideas.change_status',
+    'idea_issues.list',
+    'idea_issues.search',
+    'idea_issues.create',
+    'idea_issues.update',
+    'idea_issues.refresh',
+    'idea_issues.status_event',
+    'idea_issues.unlink',
+    'insights.list',
+    'insights.find',
+    'insights.create',
+    'insights.update',
+    'insights.extract',
+    'insights.extraction',
+    'boards.list',
+    'boards.find',
+    'roadmap.list',
+    'roadmap.find',
+    'posts.list',
+    'posts.find',
+    'posts.create',
+    'posts.update',
+    'posts.preview',
+    'posts.publish',
+    'posts.unpublish',
+    'posts.status_preview',
+    'posts.change_status',
+    'news_items.shipping_preview',
+  ]) {
+    assert.ok(inventory.operations.includes(operation));
+  }
 
-  assert.equal(inventory.cases.length, 442);
-  assert.equal(new Set(inventory.cases).size, 442);
+  assert.equal(inventory.cases.length, 560);
+  assert.equal(new Set(inventory.cases).size, 560);
   assert.deepEqual(
     [...inventory.cases],
     Array.from({ length: 132 }, (_, index) => `CORE-${String(index + 1).padStart(3, '0')}`).concat(
-      Array.from({ length: 310 }, (_, index) => `RES-${String(index + 1).padStart(3, '0')}`),
+      Array.from({ length: 428 }, (_, index) => `RES-${String(index + 1).padStart(3, '0')}`),
     ),
   );
   assert.deepEqual([...inventory.cases], [...EXPECTED_CASES]);
@@ -90,8 +153,8 @@ test('inventory loading rejects malformed and incomplete files', () => {
 
     assert.throws(() => loadInventory(incomplete), (error) => {
       assert.ok(error instanceof ParityError);
-      assert.match(error.message, /invalid .*expected 130 operations, found 1/);
-      assert.match(error.message, /expected 442 cases, found 0/);
+      assert.match(error.message, /invalid .*expected 189 operations, found 1/);
+      assert.match(error.message, /expected 560 cases, found 0/);
       return true;
     });
 
@@ -105,6 +168,24 @@ test('inventory loading rejects malformed and incomplete files', () => {
     );
 
     assert.throws(() => loadInventory(duplicate), /duplicate inventory operations: contacts\.list/);
+
+    const stale = join(dir, 'stale.json');
+    writeFileSync(
+      stale,
+      JSON.stringify({
+        operations: loadInventory().operations,
+        cases: [...EXPECTED_CASES.slice(0, -1), 'RES-429'],
+      }),
+    );
+    assert.throws(
+      () => loadInventory(stale),
+      (error) => {
+        assert.ok(error instanceof ParityError);
+        assert.match(error.message, /missing cases: RES-428/);
+        assert.match(error.message, /unexpected cases: RES-429/);
+        return true;
+      },
+    );
   });
 });
 
@@ -307,7 +388,7 @@ test('discovery walks public methods on prototypes and nested namespaces', () =>
     Object.keys(discovered).sort(),
     [...inventory.operations].sort(),
   );
-  assert.equal(Object.keys(discovered).length, 130);
+  assert.equal(Object.keys(discovered).length, 189);
   assert.match(discovered['client.token_info'], /^FakeClient\.prototype\.tokenInfo$/);
   assert.ok(discovered['contacts.find_by']);
   assert.ok(discovered['ecommerce.stores.list']);
@@ -713,9 +794,102 @@ test('formatReport prints operation and case mappings with a summary', () => {
   assert.match(report, /CASE PARITY\n/);
   assert.match(report, /CORE-001 \| test=/);
   assert.match(report, /RES-310 \| test=/);
+  assert.match(report, /RES-320 \| test=/);
+  assert.match(report, /RES-328 \| test=/);
+  assert.match(report, /RES-338 \| test=/);
+  assert.match(report, /RES-339 \| test=/);
+  assert.match(report, /RES-340 \| test=/);
+  assert.match(report, /RES-341 \| test=/);
+  assert.match(report, /RES-342 \| test=/);
+  assert.match(report, /RES-343 \| test=/);
+  assert.match(report, /RES-344 \| test=/);
+  assert.match(report, /RES-345 \| test=/);
+  assert.match(report, /RES-346 \| test=/);
+  assert.match(report, /RES-347 \| test=/);
+  assert.match(report, /RES-348 \| test=/);
+  assert.match(report, /RES-349 \| test=/);
+  assert.match(report, /RES-350 \| test=/);
+  assert.match(report, /RES-351 \| test=/);
+  assert.match(report, /RES-352 \| test=/);
+  assert.match(report, /RES-353 \| test=/);
+  assert.match(report, /RES-354 \| test=/);
+  assert.match(report, /RES-355 \| test=/);
+  assert.match(report, /RES-356 \| test=/);
+  assert.match(report, /RES-357 \| test=/);
+  assert.match(report, /RES-358 \| test=/);
+  assert.match(report, /RES-359 \| test=/);
+  assert.match(report, /RES-360 \| test=/);
+  assert.match(report, /RES-361 \| test=/);
+  assert.match(report, /RES-362 \| test=/);
+  assert.match(report, /RES-363 \| test=/);
+  assert.match(report, /RES-364 \| test=/);
+  assert.match(report, /RES-365 \| test=/);
+  assert.match(report, /RES-366 \| test=/);
+  assert.match(report, /RES-367 \| test=/);
+  assert.match(report, /RES-368 \| test=/);
+  assert.match(report, /RES-369 \| test=/);
+  assert.match(report, /RES-370 \| test=/);
+  assert.match(report, /RES-371 \| test=/);
+  assert.match(report, /RES-372 \| test=/);
+  assert.match(report, /RES-373 \| test=/);
+  assert.match(report, /RES-374 \| test=/);
+  assert.match(report, /RES-375 \| test=/);
+  assert.match(report, /RES-376 \| test=/);
+  assert.match(report, /RES-377 \| test=/);
+  assert.match(report, /RES-378 \| test=/);
+  assert.match(report, /RES-379 \| test=/);
+  assert.match(report, /RES-380 \| test=/);
+  assert.match(report, /RES-381 \| test=/);
+  assert.match(report, /RES-382 \| test=/);
+  assert.match(report, /RES-383 \| test=/);
+  assert.match(report, /RES-384 \| test=/);
+  assert.match(report, /RES-385 \| test=/);
+  assert.match(report, /RES-386 \| test=/);
+  assert.match(report, /RES-387 \| test=/);
+  assert.match(report, /RES-388 \| test=/);
+  assert.match(report, /RES-389 \| test=/);
+  assert.match(report, /RES-390 \| test=/);
+  assert.match(report, /RES-391 \| test=/);
+  assert.match(report, /RES-392 \| test=/);
+  assert.match(report, /RES-393 \| test=/);
+  assert.match(report, /RES-394 \| test=/);
+  assert.match(report, /RES-395 \| test=/);
+  assert.match(report, /RES-396 \| test=/);
+  assert.match(report, /RES-397 \| test=/);
+  assert.match(report, /RES-398 \| test=/);
+  assert.match(report, /RES-399 \| test=/);
+  assert.match(report, /RES-400 \| test=/);
+  assert.match(report, /RES-401 \| test=/);
+  assert.match(report, /RES-402 \| test=/);
+  assert.match(report, /RES-403 \| test=/);
+  assert.match(report, /RES-404 \| test=/);
+  assert.match(report, /RES-405 \| test=/);
+  assert.match(report, /RES-406 \| test=/);
+  assert.match(report, /RES-407 \| test=/);
+  assert.match(report, /RES-408 \| test=/);
+  assert.match(report, /RES-409 \| test=/);
+  assert.match(report, /RES-410 \| test=/);
+  assert.match(report, /RES-411 \| test=/);
+  assert.match(report, /RES-412 \| test=/);
+  assert.match(report, /RES-413 \| test=/);
+  assert.match(report, /RES-414 \| test=/);
+  assert.match(report, /RES-415 \| test=/);
+  assert.match(report, /RES-416 \| test=/);
+  assert.match(report, /RES-417 \| test=/);
+  assert.match(report, /RES-418 \| test=/);
+  assert.match(report, /RES-419 \| test=/);
+  assert.match(report, /RES-420 \| test=/);
+  assert.match(report, /RES-421 \| test=/);
+  assert.match(report, /RES-422 \| test=/);
+  assert.match(report, /RES-423 \| test=/);
+  assert.match(report, /RES-424 \| test=/);
+  assert.match(report, /RES-425 \| test=/);
+  assert.match(report, /RES-426 \| test=/);
+  assert.match(report, /RES-427 \| test=/);
+  assert.match(report, /RES-428 \| test=/);
   assert.match(
     report,
-    /SUMMARY: operations=130\/130; cases=442\/442; collected_tests=130/,
+    /SUMMARY: operations=189\/189; cases=560\/560; collected_tests=189/,
   );
   assert.match(report, /PARITY OK$/);
 });
@@ -917,7 +1091,7 @@ test('CLI runs self-referenced synthetic package against explicit sorted tests',
     assert.match(result.stdout, /ecommerce\.stores\.list \| node=ecommerce\.stores\.list \| ref=/);
     assert.match(
       result.stdout,
-      /SUMMARY: operations=130\/130; cases=442\/442; collected_tests=130\nPARITY OK\n?$/,
+      /SUMMARY: operations=189\/189; cases=560\/560; collected_tests=189\nPARITY OK\n?$/,
     );
 
     writeFileSync(
@@ -970,6 +1144,104 @@ test('CLI reports missing and unexpected public methods from the built package',
   );
   withCliFixture(
     inventory,
+    {
+      packageOperations: inventory.operations.filter(
+        (operation) => operation !== 'tickets.search',
+      ),
+    },
+    (dir) => {
+      const result = runCli(dir);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /^PARITY FAILED: missing operations: tickets\.search/m);
+    },
+  );
+  withCliFixture(
+    inventory,
+    {
+      packageOperations: inventory.operations.filter(
+        (operation) => operation !== 'tickets.create',
+      ),
+    },
+    (dir) => {
+      const result = runCli(dir);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /^PARITY FAILED: missing operations: tickets\.create/m);
+    },
+  );
+  withCliFixture(
+    inventory,
+    {
+      packageOperations: inventory.operations.filter(
+        (operation) => operation !== 'tickets.change_status',
+      ),
+    },
+    (dir) => {
+      const result = runCli(dir);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /^PARITY FAILED: missing operations: tickets\.change_status/m);
+    },
+  );
+  for (const missing of [
+    'tickets.link',
+    'tickets.unlink',
+    'tickets.share',
+    'tickets.delete',
+    'ideas.list',
+    'ideas.find',
+    'ideas.create',
+    'ideas.update',
+    'ideas.status_preview',
+    'ideas.change_status',
+    'idea_issues.list',
+    'idea_issues.search',
+    'idea_issues.create',
+    'idea_issues.update',
+    'idea_issues.refresh',
+    'idea_issues.status_event',
+    'idea_issues.unlink',
+    'insights.list',
+    'insights.find',
+    'insights.create',
+    'insights.update',
+    'insights.extract',
+    'insights.extraction',
+    'boards.list',
+    'boards.find',
+    'roadmap.list',
+    'roadmap.find',
+    'posts.list',
+    'posts.find',
+    'posts.create',
+    'posts.update',
+    'posts.preview',
+    'posts.publish',
+    'posts.unpublish',
+    'posts.status_preview',
+    'posts.change_status',
+    'news_items.shipping_preview',
+  ]) {
+    withCliFixture(
+      inventory,
+      {
+        packageOperations: inventory.operations.filter(
+          (operation) => operation !== missing,
+        ),
+      },
+      (dir) => {
+        const result = runCli(dir);
+        assert.equal(result.status, 1);
+        assert.match(
+          result.stderr,
+          new RegExp(
+            `^PARITY FAILED: missing operations: ${missing.replace('.', '\\.')}`,
+            'm',
+          ),
+        );
+      },
+    );
+  }
+  withCliFixture(
+    inventory,
     { extraClientMethods: ['getToken'] },
     (dir) => {
       const result = runCli(dir);
@@ -996,7 +1268,7 @@ test('CLI fails on skipped, missing, duplicate and unexpected executed coverage'
       const result = runCli(dir);
       assert.equal(result.status, 1);
       assert.match(result.stderr, /^PARITY FAILED: /);
-      assert.match(result.stderr, /uncovered case: RES-310/);
+      assert.match(result.stderr, /uncovered case: RES-428/);
     },
   );
 
@@ -1069,6 +1341,58 @@ test('operation names map to lower camel case Node paths', () => {
     ['company_properties.create', 'companyProperties.create'],
     ['news_centers.list', 'newsCenters.list'],
     ['news_items.delete', 'newsItems.delete'],
+    ['news_items.shipping_preview', 'newsItems.shippingPreview'],
+    ['article_redirects.list', 'articleRedirects.list'],
+    ['article_redirects.delete', 'articleRedirects.delete'],
+    ['collections.update_contents', 'collections.updateContents'],
+    ['help_center.contents', 'helpCenter.contents'],
+    ['help_center.update_contents', 'helpCenter.updateContents'],
+    ['ticket_types.list', 'ticketTypes.list'],
+    ['ticket_types.find', 'ticketTypes.find'],
+    ['ticket_states.list', 'ticketStates.list'],
+    ['tickets.list', 'tickets.list'],
+    ['tickets.find', 'tickets.find'],
+    ['tickets.search', 'tickets.search'],
+    ['tickets.create', 'tickets.create'],
+    ['conversations.convert_to_ticket', 'conversations.convertToTicket'],
+    ['tickets.update', 'tickets.update'],
+    ['tickets.messages', 'tickets.messages'],
+    ['tickets.add_note', 'tickets.addNote'],
+    ['tickets.assign', 'tickets.assign'],
+    ['tickets.change_status', 'tickets.changeStatus'],
+    ['tickets.link', 'tickets.link'],
+    ['tickets.unlink', 'tickets.unlink'],
+    ['tickets.share', 'tickets.share'],
+    ['tickets.delete', 'tickets.delete'],
+    ['ideas.list', 'ideas.list'],
+    ['ideas.find', 'ideas.find'],
+    ['ideas.create', 'ideas.create'],
+    ['ideas.update', 'ideas.update'],
+    ['ideas.status_preview', 'ideas.statusPreview'],
+    ['ideas.change_status', 'ideas.changeStatus'],
+    ['idea_issues.update', 'ideaIssues.update'],
+    ['insights.list', 'insights.list'],
+    ['insights.find', 'insights.find'],
+    ['insights.create', 'insights.create'],
+    ['insights.update', 'insights.update'],
+    ['insights.extract', 'insights.extract'],
+    ['insights.extraction', 'insights.extraction'],
+    ['boards.list', 'boards.list'],
+    ['boards.find', 'boards.find'],
+    ['roadmap.list', 'roadmap.list'],
+    ['roadmap.find', 'roadmap.find'],
+    ['posts.list', 'posts.list'],
+    ['posts.find', 'posts.find'],
+    ['posts.create', 'posts.create'],
+    ['posts.update', 'posts.update'],
+    ['posts.preview', 'posts.preview'],
+    ['posts.publish', 'posts.publish'],
+    ['posts.unpublish', 'posts.unpublish'],
+    ['posts.status_preview', 'posts.statusPreview'],
+    ['posts.change_status', 'posts.changeStatus'],
+    ['idea_issues.refresh', 'ideaIssues.refresh'],
+    ['idea_issues.status_event', 'ideaIssues.statusEvent'],
+    ['idea_issues.unlink', 'ideaIssues.unlink'],
     ['ecommerce.stores.list', 'ecommerce.stores.list'],
     ['ecommerce.variants.find', 'ecommerce.variants.find'],
   ]);
