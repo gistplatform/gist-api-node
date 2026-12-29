@@ -1,6 +1,6 @@
 # @gistplatform/gist-api
 
-The official Node.js server client for the [Gist API](https://developers.getgist.com/): contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, notes, deals and pipelines, help center articles and collections, news, file uploads and ecommerce.
+The official Node.js server client for the [Gist API](https://developers.getgist.com/): contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, notes, deals and pipelines, help center articles and collections, article redirects, tickets, news, file uploads and ecommerce.
 
 Node.js 22+ server client. It uses the built-in `node:http` and `node:https` modules, has zero runtime dependencies, ships strict TypeScript declarations, and provides both ESM `import` and CommonJS `require` entry points.
 
@@ -27,6 +27,7 @@ Node.js 22+ server client. It uses the built-in `node:http` and `node:https` mod
 - [Articles and collections](#articles-and-collections)
 - [Article redirects](#article-redirects)
 - [Help center contents](#help-center-contents)
+- [Tickets](#tickets)
 - [Assets](#assets)
 - [News](#news)
 - [Ecommerce](#ecommerce)
@@ -144,6 +145,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `events.list` | Yes |
 | `tags` | Yes |
 | `teams`, `teammates` | Yes |
+| `ticketTypes`, `ticketStates`, `tickets` | Yes, with the `read_tickets` scope |
 | `client.tokenInfo` | Yes, with any valid token |
 | Everything else: `contacts.batchStatus`, `contacts.companies`, `contacts.addCompany`, `contacts.removeCompany`, `events.track`, subscription types, segments, forms, campaigns, companies, company properties, contact notes, company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items and ecommerce | No: API key only |
 
@@ -658,6 +660,48 @@ await client.helpCenter.updateContents({ remove: ["collection_57"] });
 
 `collections.contents` and `helpCenter.contents` accept `language`, `page` and `per_page` (default 50, maximum 60) and return a `Page` of ordered items with a 1-based `position`: article items have `type` `"article"`, `id`, `title`, `language` and `status`, while collection items have `type` `"collection"`, `id` and `name`. `nextPage()` and `autoPagingIter()` follow the server page link with `language` preserved. `collections.updateContents` and `helpCenter.updateContents` send only a JSON object with exactly one of `order`, `move` or `remove` and an optional `position` only with `move`; entries are `"article_N"`/`"collection_N"` strings or `{ type, id }` objects, and home accepts collections only. Both expect the `success` marker and return the whole `{ success: true }` body. Validation failures return HTTP 422 with a flat `message` and raise `UnprocessableEntityError`. Contents are workspace API key only: read-only keys may read but updates return 403 `PermissionError`, and OAuth tokens return 401. Updates never retry after a lost response; invalid collection IDs and non-object attributes fail locally before any request.
 
+## Tickets
+
+```js
+// Ticket definitions (single page; archived: true selects archived types)
+await client.ticketTypes.list();
+await client.ticketTypes.list({ archived: true });
+await client.ticketTypes.find(7);
+await client.ticketTypes.find(7, { archived: true });
+await client.ticketStates.list(); // includes archived states
+
+// List and find tickets (kind: "customer" or "internal")
+const tickets = await client.tickets.list({
+  kind: "internal",
+  page: 1,
+  per_page: 50,
+  order_by: "updated_at",
+  order: "desc",
+});
+for (const ticket of tickets) {
+  console.log(ticket.title);
+}
+await client.tickets.find(7);
+
+// Follow an opaque cursor (including ascending updated_at cursors with a .bound suffix)
+const first = await client.tickets.list({
+  kind: "internal",
+  order_by: "updated_at",
+  order: "asc",
+  per_page: 50,
+});
+const next = await first.nextPage(); // or for await (const ticket of first.autoPagingIter())
+await client.tickets.list({
+  kind: "internal",
+  order_by: "updated_at",
+  order: "asc",
+  per_page: 50,
+  starting_after: first.pages.starting_after,
+});
+```
+
+`ticketTypes.list`, `ticketTypes.find`, `ticketStates.list`, `tickets.list` and `tickets.find` require the `read_tickets` OAuth scope or a workspace API key (read-only keys can read). `ticketTypes` and `ticketStates` are single-page lists with empty `pages` metadata and no next link. `tickets.list` returns a `Page`; an empty result comes back as `{"tickets": {}}` and returns zero records with empty pages metadata. `per_page` defaults to 50 and is capped at 150; `sort` or `order_by` accepts `updated_at` or `created_at`, and `order` accepts `asc` or `desc`. Cursor pages return `pages.starting_after` and `pages.next`; `nextPage()` and `autoPagingIter()` follow `pages.next` with its filters and opaque cursor intact (including ascending `updated_at` cursors with a `.bound` suffix) and stop on an empty `tickets` object. A missing, foreign or unavailable ticket or ticket type raises `NotFoundError` (404); `find` methods unwrap the `ticket_type` and `ticket` envelopes.
+
 ## Assets
 
 ```js
@@ -919,7 +963,7 @@ The package ships strict TypeScript declarations and dual ESM/CommonJS builds:
 - `import { GistClient } from "@gistplatform/gist-api"` loads the ESM build with its `.d.ts`.
 - `require("@gistplatform/gist-api")` loads the CommonJS build with its `.d.ts`.
 - Both entry points expose the same named runtime exports: `GistClient`, `Page`, `GistError`, `ConnectionError`, `ApiError`, `BadRequestError`, `AuthenticationError`, `PermissionError`, `NotFoundError`, `UnprocessableEntityError`, `RateLimitError`, `ServerError` and `DEFAULT_BASE_URL`.
-- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
+- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Ticket`, `TicketType`, `TicketState`, `TicketsListParams`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
 
 ```ts
 import {
@@ -963,7 +1007,7 @@ npm pack --dry-run --ignore-scripts
 
 `npm run verify` runs strict TypeScript typechecking, builds ESM and CommonJS output, runs the offline parity check, and verifies packed consumers. The consumer verifier packs a tarball with lifecycle scripts disabled, checks the published file allowlist and package metadata, installs it offline twice with scripts disabled in isolated ESM and CommonJS consumer projects, runs their runtime fixtures and strict TypeScript fixtures, and confirms the package has no runtime dependencies and that both module formats expose the same named API with correct error class identity within each format.
 
-`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (139 operations and 460 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
+`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (144 operations and 470 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
 
 The live smoke script (`npm run smoke`) is a manual check only and is never run by tests or CI. It writes live data across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records the API cannot delete), so run it only against an authorized test workspace:
 

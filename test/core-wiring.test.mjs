@@ -131,6 +131,9 @@ test("CORE-021 client exposes remaining resource readers with expected methods",
     assets: ["upload"],
     newsCenters: ["find", "list"],
     newsItems: ["create", "delete", "find", "list", "update"],
+    ticketTypes: ["find", "list"],
+    ticketStates: ["list"],
+    tickets: ["find", "list"],
   };
   for (const [name, methods] of Object.entries(expectedMethods)) {
     const resource = client[name];
@@ -420,6 +423,9 @@ test("resource readers hide credentials and isolate clients", () => {
     "assets",
     "newsCenters",
     "newsItems",
+    "ticketTypes",
+    "ticketStates",
+    "tickets",
     "ecommerce",
   ];
   for (const name of names) {

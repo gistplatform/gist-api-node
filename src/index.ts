@@ -207,6 +207,25 @@ export type {
   NewsItemsListParams,
 } from "./bindings/content.js";
 export type {
+  SupportResources,
+  Ticket,
+  TicketCreatedBy,
+  TicketKind,
+  TicketOrder,
+  TicketSort,
+  TicketState,
+  TicketStateCategory,
+  TicketStates,
+  TicketType,
+  TicketTypeField,
+  TicketTypes,
+  TicketTypesFindParams,
+  TicketTypesListParams,
+  Tickets,
+  TicketsListParams,
+  TicketTypeSummary,
+} from "./bindings/support.js";
+export type {
   CommerceResources,
   Ecommerce,
   EcommerceCart,

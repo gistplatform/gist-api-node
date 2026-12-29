@@ -55,7 +55,20 @@ import {
   type PeopleResources,
   type SubscriptionTypeActionInput,
   type SubscriptionTypeContact,
+  type SupportResources,
   type Tag,
+  type Ticket,
+  type TicketKind,
+  type TicketOrder,
+  type TicketSort,
+  type TicketState,
+  type TicketStates,
+  type TicketType,
+  type TicketTypeField,
+  type TicketTypes,
+  type TicketTypesListParams,
+  type Tickets,
+  type TicketsListParams,
   type TokenInfoResult,
 } from "@gistplatform/gist-api";
 
@@ -70,11 +83,13 @@ const client = new GistClient(options);
 const people: PeopleResources = client;
 const crm: CrmResources = client;
 const content: ContentResources = client;
+const support: SupportResources = client;
 const commerce: CommerceResources = client;
 const ecommerce: Ecommerce = client.ecommerce;
 void people;
 void crm;
 void content;
+void support;
 void commerce;
 void ecommerce;
 
@@ -303,6 +318,36 @@ async function typeChecks(): Promise<void> {
     filename: "a.png",
     contentType: "image/png",
   });
+  const ticketTypes: TicketTypes = client.ticketTypes;
+  const ticketStates: TicketStates = client.ticketStates;
+  const tickets: Tickets = client.tickets;
+  const ticketTypesListParams: TicketTypesListParams = { archived: true };
+  const ticketTypesPage: Promise<Page<TicketType>> =
+    client.ticketTypes.list(ticketTypesListParams);
+  const ticketTypesDefaultPage: Promise<Page<TicketType>> =
+    client.ticketTypes.list();
+  const ticketType: Promise<TicketType> = client.ticketTypes.find(7);
+  const archivedTicketType: Promise<TicketType> =
+    client.ticketTypes.find("7", { archived: true });
+  const ticketStatesPage: Promise<Page<TicketState>> =
+    client.ticketStates.list();
+  const ticketKind: TicketKind = "internal";
+  const ticketSort: TicketSort = "updated_at";
+  const ticketOrder: TicketOrder = "desc";
+  const ticketsListParams: TicketsListParams = {
+    kind: ticketKind,
+    page: 2,
+    per_page: 50,
+    sort: ticketSort,
+    order: ticketOrder,
+    starting_after: "cursor.bound",
+  };
+  const ticketsPage: Promise<Page<Ticket>> =
+    client.tickets.list(ticketsListParams);
+  const ticketsEmptyPage: Promise<Page<Ticket>> =
+    client.tickets.list({ kind: "customer" });
+  const ticket: Promise<Ticket> = client.tickets.find(7);
+  const ticketByString: Promise<Ticket> = client.tickets.find("7");
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -348,6 +393,23 @@ async function typeChecks(): Promise<void> {
   void updatedArticleRedirect;
   void deletedArticleRedirect;
   void asset;
+  void ticketTypes;
+  void ticketStates;
+  void tickets;
+  void ticketTypesListParams;
+  void ticketTypesPage;
+  void ticketTypesDefaultPage;
+  void ticketType;
+  void archivedTicketType;
+  void ticketStatesPage;
+  void ticketKind;
+  void ticketSort;
+  void ticketOrder;
+  void ticketsListParams;
+  void ticketsPage;
+  void ticketsEmptyPage;
+  void ticket;
+  void ticketByString;
   void newsItem;
   void store;
   void storeInput;
@@ -466,6 +528,18 @@ async function typeChecks(): Promise<void> {
   void client.collections.contents(42, { language: 1 });
   // @ts-expect-error helpCenter.updateContents requires an attributes object
   void client.helpCenter.updateContents("bad");
+  // @ts-expect-error ticketTypes.list archived must be a boolean
+  void client.ticketTypes.list({ archived: "true" });
+  // @ts-expect-error ticketTypes.find requires a string or integer id
+  void client.ticketTypes.find(true);
+  // @ts-expect-error ticketStates.list takes no arguments
+  void client.ticketStates.list({ archived: true });
+  // @ts-expect-error tickets.list kind is constrained
+  void client.tickets.list({ kind: "other" });
+  // @ts-expect-error tickets.list order is constrained
+  void client.tickets.list({ order: "up" });
+  // @ts-expect-error tickets.find requires a string or integer id
+  void client.tickets.find(true);
   // @ts-expect-error company create requires external_id or domain
   const missingCompanyKey: CompanyCreateInput = { name: "Acme" };
   // @ts-expect-error deal list status is constrained
@@ -523,3 +597,20 @@ function checkWireFields(client: GistClient, order: EcommerceOrder, article: Art
   void client.contacts.list({ email: "test@example.com" });
 }
 void checkWireFields;
+
+function checkTicketFields(client: GistClient, ticket: Ticket): void {
+  const kind: TicketKind = ticket.kind;
+  const description: string | null = ticket.description;
+  const ticketTypeId: number = ticket.ticket_type.id;
+  const stateCategory: string = ticket.ticket_state.category;
+  const extension: unknown = ticket.custom_server_field;
+  const field: TicketTypeField = { id: 11, name: "Order", format: "text" };
+  void kind;
+  void description;
+  void ticketTypeId;
+  void stateCategory;
+  void extension;
+  void field;
+  void client.tickets.list({ sort: "updated_at", order: "asc" });
+}
+void checkTicketFields;

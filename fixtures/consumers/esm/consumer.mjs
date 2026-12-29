@@ -41,6 +41,9 @@ assert.equal(client.contacts, client.contacts);
 assert.equal(client.ecommerce.stores, client.ecommerce.stores);
 assert.equal(client.articleRedirects, client.articleRedirects);
 assert.equal(client.helpCenter, client.helpCenter);
+assert.equal(client.ticketTypes, client.ticketTypes);
+assert.equal(client.ticketStates, client.ticketStates);
+assert.equal(client.tickets, client.tickets);
 assert.equal(typeof client.contacts.findBy, "function");
 assert.equal(typeof client.collections.contents, "function");
 assert.equal(typeof client.collections.updateContents, "function");
@@ -48,6 +51,11 @@ assert.equal(typeof client.articleRedirects.list, "function");
 assert.equal(typeof client.articleRedirects.delete, "function");
 assert.equal(typeof client.helpCenter.contents, "function");
 assert.equal(typeof client.helpCenter.updateContents, "function");
+assert.equal(typeof client.ticketTypes.list, "function");
+assert.equal(typeof client.ticketTypes.find, "function");
+assert.equal(typeof client.ticketStates.list, "function");
+assert.equal(typeof client.tickets.list, "function");
+assert.equal(typeof client.tickets.find, "function");
 assert.equal(typeof client.ecommerce.orders.update, "function");
 
 const notFound = ApiError.fromResponse({

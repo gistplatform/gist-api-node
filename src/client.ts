@@ -5,6 +5,8 @@ import { createResources as createCrmResources } from "./bindings/crm.js";
 import type { CrmResources } from "./bindings/crm.js";
 import { createResources as createContentResources } from "./bindings/content.js";
 import type { ContentResources } from "./bindings/content.js";
+import { createResources as createSupportResources } from "./bindings/support.js";
+import type { SupportResources } from "./bindings/support.js";
 import { createResources as createCommerceResources } from "./bindings/commerce.js";
 import type { CommerceResources } from "./bindings/commerce.js";
 import { Transport } from "./transport.js";
@@ -62,8 +64,9 @@ export class GistClient {
     const people = createPeopleResources(transport);
     const crm = createCrmResources(transport);
     const content = createContentResources(transport);
+    const support = createSupportResources(transport);
     const commerce = createCommerceResources(transport);
-    Object.assign(this, people, crm, content, commerce);
+    Object.assign(this, people, crm, content, support, commerce);
   }
 
   get baseUrl(): string {
@@ -85,4 +88,4 @@ export class GistClient {
   }
 }
 
-export interface GistClient extends PeopleResources, CrmResources, ContentResources, CommerceResources {}
+export interface GistClient extends PeopleResources, CrmResources, ContentResources, SupportResources, CommerceResources {}
