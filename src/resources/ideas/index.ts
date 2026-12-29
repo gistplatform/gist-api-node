@@ -29,7 +29,7 @@ export interface IdeaStatusPreview {
   post: string | null;
   next_post: string | null;
   state: string | null;
-  live_title: string;
+  live_title: string | null;
   can_update_both: boolean;
   notification: IdeaStatusNotification;
   review: string;

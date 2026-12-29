@@ -588,6 +588,16 @@ async function typeChecks(): Promise<void> {
     stops_release: false,
     shared_release: false,
   };
+  const unlinkedPreview: IdeaStatusPreview = {
+    ...ideaPreviewResponse,
+    post: null,
+    next_post: null,
+    state: null,
+    live_title: null,
+    can_update_both: false,
+    notification: "none",
+  };
+  void unlinkedPreview;
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
