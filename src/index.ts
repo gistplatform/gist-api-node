@@ -235,6 +235,16 @@ export type {
   IdeaUpdateInput,
 } from "./bindings/ideas.js";
 export type {
+  Insight,
+  InsightCreateInput,
+  InsightKind,
+  InsightListParams,
+  InsightOrigin,
+  Insights,
+  InsightsResources,
+  InsightUpdateInput,
+} from "./bindings/insights.js";
+export type {
   ConversationConvertToTicketInput,
   SupportResources,
   Ticket,

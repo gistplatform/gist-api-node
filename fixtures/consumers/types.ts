@@ -77,6 +77,14 @@ import {
   type IdeaStatusPreview,
   type IdeaStatusPreviewInput,
   type IdeaUpdateInput,
+  type Insight,
+  type InsightCreateInput,
+  type InsightKind,
+  type InsightListParams,
+  type InsightOrigin,
+  type Insights,
+  type InsightsResources,
+  type InsightUpdateInput,
   type NewsItem,
   type NotesResource,
   type PeopleResources,
@@ -132,6 +140,7 @@ const people: PeopleResources = client;
 const crm: CrmResources = client;
 const content: ContentResources = client;
 const ideasResources: IdeasResources = client;
+const insightsResources: InsightsResources = client;
 const support: SupportResources = client;
 const commerce: CommerceResources = client;
 const ecommerce: Ecommerce = client.ecommerce;
@@ -139,6 +148,7 @@ void people;
 void crm;
 void content;
 void ideasResources;
+void insightsResources;
 void support;
 void commerce;
 void ecommerce;
@@ -749,6 +759,121 @@ async function typeChecks(): Promise<void> {
     client.ideaIssues.unlink(42, 7, ideaIssueUnlinkInput);
   const unlinkedIdeaIssueWithoutAttrs: Promise<IdeaIssuesResult> =
     client.ideaIssues.unlink(42, 7);
+  const insights: Insights = client.insights;
+  const insightOriginValue: InsightOrigin = "external";
+  const insightKindValue: InsightKind = "asked";
+  const insightListParams: InsightListParams = {
+    q: "Export report",
+    origin: insightOriginValue,
+    source_name: "Support call",
+    kind: insightKindValue,
+    idea_id: 7,
+    from: "2026-01-01",
+    to: "2026-02-01",
+    page: 2,
+    per_page: 20,
+  };
+  const insightsPage: Promise<Page<Insight>> =
+    client.insights.list(insightListParams);
+  const insightsDefaultPage: Promise<Page<Insight>> = client.insights.list();
+  const foundInsight: Promise<Insight> = client.insights.find(42);
+  const foundInsightByString: Promise<Insight> = client.insights.find("42");
+  const externalCapture: InsightCreateInput = {
+    origin: "external",
+    kind: "asked",
+    quote: "Export all results",
+    said_at: "2026-12-01T09:00:00Z",
+    source_name: "Requests",
+    source_url: "https://example.org/cases/12",
+    external_id: "case-12",
+    idea_id: 7,
+    contact_id: 9,
+    request_id: "case-12",
+  };
+  const createdExternalInsight: Promise<Insight> =
+    client.insights.create(externalCapture);
+  const conversationCapture: InsightCreateInput = {
+    origin: "gist",
+    kind: "asked",
+    quote: "Export",
+    conversation_id: 42,
+    message_id: 7,
+    quote_start: 0,
+    quote_length: 6,
+    idea_id: 7,
+    request_id: "gist-1",
+  };
+  const createdGistInsight: Promise<Insight> =
+    client.insights.create(conversationCapture);
+  const insightUpdateInput: InsightUpdateInput = {
+    kind: "struggled",
+    quote: "Export all rows",
+    said_at: "2026-12-02T10:00:00Z",
+    source_name: "Support call",
+    source_url: "https://example.org/cases/13",
+    external_id: "case-13",
+    contact_id: 9,
+    idea_id: 8,
+  };
+  const updatedInsight: Promise<Insight> =
+    client.insights.update(42, insightUpdateInput);
+  const clearedInsight: Promise<Insight> =
+    client.insights.update("42", { idea_id: null, source_url: null });
+  const insightResponse: Insight = {
+    id: 42,
+    origin: "external",
+    quote: "Export all results",
+    kind: "asked",
+    said_at: "2026-12-01T09:00:00.000Z",
+    source_name: "Requests",
+    source_url: "https://example.org/cases/12",
+    external_id: "case-12",
+    conversation_id: null,
+    message_id: null,
+    quote_start: null,
+    quote_length: null,
+    idea_id: 7,
+    contact_id: 9,
+    found_by_ai: false,
+  };
+  const insightResponseWithNulls: Insight = {
+    ...insightResponse,
+    origin: "gist",
+    source_name: null,
+    source_url: null,
+    external_id: null,
+    conversation_id: 42,
+    message_id: 7,
+    quote_start: 0,
+    quote_length: 6,
+    idea_id: null,
+    contact_id: null,
+    found_by_ai: true,
+  };
+  const insightId: number = insightResponse.id;
+  const insightResponseOrigin: InsightOrigin = insightResponse.origin;
+  const insightResponseKind: InsightKind = insightResponse.kind;
+  const insightQuote: string = insightResponse.quote;
+  const insightSaidAt: string = insightResponse.said_at;
+  const insightSourceName: string | null = insightResponse.source_name;
+  const insightSourceUrl: string | null = insightResponse.source_url;
+  const insightExternalId: string | null = insightResponse.external_id;
+  const insightConversationId: number | null = insightResponse.conversation_id;
+  const insightMessageId: number | null = insightResponse.message_id;
+  const insightQuoteStart: number | null = insightResponse.quote_start;
+  const insightQuoteLength: number | null = insightResponse.quote_length;
+  const insightIdeaId: number | null = insightResponse.idea_id;
+  const insightContactId: number | null = insightResponse.contact_id;
+  const insightFoundByAi: boolean = insightResponse.found_by_ai;
+  const insightExtension: unknown = insightResponse.custom_server_field;
+  // @ts-expect-error source_url may be null and must be narrowed
+  const requiredInsightSourceUrl: string = insightResponse.source_url;
+  // @ts-expect-error idea_id may be null and must be narrowed
+  const requiredInsightIdeaId: number = insightResponse.idea_id;
+  // @ts-expect-error quote_start may be null and must be narrowed
+  const requiredInsightQuoteStart: number = insightResponse.quote_start;
+  // @ts-expect-error contact_id may be null and must be narrowed
+  const requiredInsightContactId: number = insightResponse.contact_id;
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -904,6 +1029,43 @@ async function typeChecks(): Promise<void> {
   void ideaIssueUnlinkInput;
   void unlinkedIdeaIssue;
   void unlinkedIdeaIssueWithoutAttrs;
+  void insights;
+  void insightOriginValue;
+  void insightKindValue;
+  void insightListParams;
+  void insightsPage;
+  void insightsDefaultPage;
+  void foundInsight;
+  void foundInsightByString;
+  void externalCapture;
+  void createdExternalInsight;
+  void conversationCapture;
+  void createdGistInsight;
+  void insightUpdateInput;
+  void updatedInsight;
+  void clearedInsight;
+  void insightResponse;
+  void insightResponseWithNulls;
+  void insightId;
+  void insightResponseOrigin;
+  void insightResponseKind;
+  void insightQuote;
+  void insightSaidAt;
+  void insightSourceName;
+  void insightSourceUrl;
+  void insightExternalId;
+  void insightConversationId;
+  void insightMessageId;
+  void insightQuoteStart;
+  void insightQuoteLength;
+  void insightIdeaId;
+  void insightContactId;
+  void insightFoundByAi;
+  void insightExtension;
+  void requiredInsightSourceUrl;
+  void requiredInsightIdeaId;
+  void requiredInsightQuoteStart;
+  void requiredInsightContactId;
   void newsItem;
   void store;
   void storeInput;
@@ -1206,6 +1368,40 @@ async function typeChecks(): Promise<void> {
   void client.ideaIssues.unlink(true, 7, ideaIssueUnlinkInput);
   // @ts-expect-error ideaIssues.unlink requires a string or integer issue id
   void client.ideaIssues.unlink(42, true, ideaIssueUnlinkInput);
+  // @ts-expect-error insights.find requires a string or integer id
+  void client.insights.find(true);
+  // @ts-expect-error insights.list origin is constrained
+  void client.insights.list({ origin: "other" });
+  // @ts-expect-error insights.list kind is constrained
+  void client.insights.list({ kind: "other" });
+  // @ts-expect-error insights.list page must be a number
+  void client.insights.list({ page: "1" });
+  // @ts-expect-error insights.create requires attributes
+  void client.insights.create();
+  // @ts-expect-error insights.create requires origin
+  void client.insights.create({ kind: "asked", quote: "Export" });
+  // @ts-expect-error insights.create origin is constrained
+  void client.insights.create({ origin: "other", kind: "asked", quote: "Export" });
+  // @ts-expect-error insights.create kind is constrained
+  void client.insights.create({ origin: "external", kind: "other", quote: "Export" });
+  // @ts-expect-error insights.create requires quote
+  void client.insights.create({ origin: "external", kind: "asked" });
+  // @ts-expect-error insights.create source_url must be a string or null
+  void client.insights.create({ origin: "external", kind: "asked", quote: "Export", source_url: 12 });
+  // @ts-expect-error insights.create conversation quote_start must be a number
+  void client.insights.create({ origin: "gist", kind: "asked", quote: "Export", conversation_id: 42, message_id: 7, quote_start: "0", quote_length: 6 });
+  // @ts-expect-error insights.update requires a string or integer id
+  void client.insights.update(true, insightUpdateInput);
+  // @ts-expect-error insights.update requires attributes
+  void client.insights.update(42);
+  // @ts-expect-error insights.update attributes must be an object
+  void client.insights.update(42, "bad");
+  // @ts-expect-error insights.update kind is constrained
+  void client.insights.update(42, { kind: "other" });
+  // @ts-expect-error insights.update idea_id must be a number or null
+  void client.insights.update(42, { idea_id: "7" });
+  // @ts-expect-error insights.update source_url must be a string or null
+  void client.insights.update(42, { source_url: 12 });
   // @ts-expect-error conversations.convertToTicket requires ticket_type_id
   void client.conversations.convertToTicket(42, {});
   // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id

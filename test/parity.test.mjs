@@ -52,14 +52,14 @@ function makeContractMarkdown(operations, cases) {
   ].join('\n');
 }
 
-test('standalone inventory has 169 operations and 520 cases', () => {
+test('standalone inventory has 173 operations and 528 cases', () => {
   const inventory = loadInventory();
 
-  assert.equal(OPERATION_COUNT, 169);
-  assert.equal(inventory.operations.length, 169);
-  assert.equal(new Set(inventory.operations).size, 169);
+  assert.equal(OPERATION_COUNT, 173);
+  assert.equal(inventory.operations.length, 173);
+  assert.equal(new Set(inventory.operations).size, 173);
   assert.equal(inventory.operations[0], 'client.token_info');
-  assert.equal(inventory.operations.at(-1), 'idea_issues.unlink');
+  assert.equal(inventory.operations.at(-1), 'insights.update');
   assert.ok(inventory.operations.includes('contacts.find_by'));
   assert.ok(inventory.operations.includes('ecommerce.stores.list'));
   for (const operation of [
@@ -102,16 +102,20 @@ test('standalone inventory has 169 operations and 520 cases', () => {
     'idea_issues.refresh',
     'idea_issues.status_event',
     'idea_issues.unlink',
+    'insights.list',
+    'insights.find',
+    'insights.create',
+    'insights.update',
   ]) {
     assert.ok(inventory.operations.includes(operation));
   }
 
-  assert.equal(inventory.cases.length, 520);
-  assert.equal(new Set(inventory.cases).size, 520);
+  assert.equal(inventory.cases.length, 528);
+  assert.equal(new Set(inventory.cases).size, 528);
   assert.deepEqual(
     [...inventory.cases],
     Array.from({ length: 132 }, (_, index) => `CORE-${String(index + 1).padStart(3, '0')}`).concat(
-      Array.from({ length: 388 }, (_, index) => `RES-${String(index + 1).padStart(3, '0')}`),
+      Array.from({ length: 396 }, (_, index) => `RES-${String(index + 1).padStart(3, '0')}`),
     ),
   );
   assert.deepEqual([...inventory.cases], [...EXPECTED_CASES]);
@@ -133,8 +137,8 @@ test('inventory loading rejects malformed and incomplete files', () => {
 
     assert.throws(() => loadInventory(incomplete), (error) => {
       assert.ok(error instanceof ParityError);
-      assert.match(error.message, /invalid .*expected 169 operations, found 1/);
-      assert.match(error.message, /expected 520 cases, found 0/);
+      assert.match(error.message, /invalid .*expected 173 operations, found 1/);
+      assert.match(error.message, /expected 528 cases, found 0/);
       return true;
     });
 
@@ -154,15 +158,15 @@ test('inventory loading rejects malformed and incomplete files', () => {
       stale,
       JSON.stringify({
         operations: loadInventory().operations,
-        cases: [...EXPECTED_CASES.slice(0, -1), 'RES-389'],
+        cases: [...EXPECTED_CASES.slice(0, -1), 'RES-397'],
       }),
     );
     assert.throws(
       () => loadInventory(stale),
       (error) => {
         assert.ok(error instanceof ParityError);
-        assert.match(error.message, /missing cases: RES-388/);
-        assert.match(error.message, /unexpected cases: RES-389/);
+        assert.match(error.message, /missing cases: RES-396/);
+        assert.match(error.message, /unexpected cases: RES-397/);
         return true;
       },
     );
@@ -368,7 +372,7 @@ test('discovery walks public methods on prototypes and nested namespaces', () =>
     Object.keys(discovered).sort(),
     [...inventory.operations].sort(),
   );
-  assert.equal(Object.keys(discovered).length, 169);
+  assert.equal(Object.keys(discovered).length, 173);
   assert.match(discovered['client.token_info'], /^FakeClient\.prototype\.tokenInfo$/);
   assert.ok(discovered['contacts.find_by']);
   assert.ok(discovered['ecommerce.stores.list']);
@@ -827,9 +831,17 @@ test('formatReport prints operation and case mappings with a summary', () => {
   assert.match(report, /RES-386 \| test=/);
   assert.match(report, /RES-387 \| test=/);
   assert.match(report, /RES-388 \| test=/);
+  assert.match(report, /RES-389 \| test=/);
+  assert.match(report, /RES-390 \| test=/);
+  assert.match(report, /RES-391 \| test=/);
+  assert.match(report, /RES-392 \| test=/);
+  assert.match(report, /RES-393 \| test=/);
+  assert.match(report, /RES-394 \| test=/);
+  assert.match(report, /RES-395 \| test=/);
+  assert.match(report, /RES-396 \| test=/);
   assert.match(
     report,
-    /SUMMARY: operations=169\/169; cases=520\/520; collected_tests=169/,
+    /SUMMARY: operations=173\/173; cases=528\/528; collected_tests=173/,
   );
   assert.match(report, /PARITY OK$/);
 });
@@ -1031,7 +1043,7 @@ test('CLI runs self-referenced synthetic package against explicit sorted tests',
     assert.match(result.stdout, /ecommerce\.stores\.list \| node=ecommerce\.stores\.list \| ref=/);
     assert.match(
       result.stdout,
-      /SUMMARY: operations=169\/169; cases=520\/520; collected_tests=169\nPARITY OK\n?$/,
+      /SUMMARY: operations=173\/173; cases=528\/528; collected_tests=173\nPARITY OK\n?$/,
     );
 
     writeFileSync(
@@ -1139,6 +1151,10 @@ test('CLI reports missing and unexpected public methods from the built package',
     'idea_issues.refresh',
     'idea_issues.status_event',
     'idea_issues.unlink',
+    'insights.list',
+    'insights.find',
+    'insights.create',
+    'insights.update',
   ]) {
     withCliFixture(
       inventory,
@@ -1188,7 +1204,7 @@ test('CLI fails on skipped, missing, duplicate and unexpected executed coverage'
       const result = runCli(dir);
       assert.equal(result.status, 1);
       assert.match(result.stderr, /^PARITY FAILED: /);
-      assert.match(result.stderr, /uncovered case: RES-388/);
+      assert.match(result.stderr, /uncovered case: RES-396/);
     },
   );
 
@@ -1290,6 +1306,10 @@ test('operation names map to lower camel case Node paths', () => {
     ['ideas.status_preview', 'ideas.statusPreview'],
     ['ideas.change_status', 'ideas.changeStatus'],
     ['idea_issues.update', 'ideaIssues.update'],
+    ['insights.list', 'insights.list'],
+    ['insights.find', 'insights.find'],
+    ['insights.create', 'insights.create'],
+    ['insights.update', 'insights.update'],
     ['idea_issues.refresh', 'ideaIssues.refresh'],
     ['idea_issues.status_event', 'ideaIssues.statusEvent'],
     ['idea_issues.unlink', 'ideaIssues.unlink'],
