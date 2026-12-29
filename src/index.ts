@@ -261,6 +261,17 @@ export type {
   RoadmapStatus,
 } from "./bindings/roadmap.js";
 export type {
+  Post,
+  PostContent,
+  PostCreateInput,
+  PostListParams,
+  Posts,
+  PostsResources,
+  PostState,
+  PostStatus,
+  PostUpdateInput,
+} from "./bindings/posts.js";
+export type {
   ConversationConvertToTicketInput,
   SupportResources,
   Ticket,

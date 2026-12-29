@@ -11,6 +11,8 @@ import { createResources as createInsightsResources } from "./bindings/insights.
 import type { InsightsResources } from "./bindings/insights.js";
 import { createResources as createRoadmapResources } from "./bindings/roadmap.js";
 import type { RoadmapResources } from "./bindings/roadmap.js";
+import { createResources as createPostsResources } from "./bindings/posts.js";
+import type { PostsResources } from "./bindings/posts.js";
 import { createResources as createSupportResources } from "./bindings/support.js";
 import type { SupportResources } from "./bindings/support.js";
 import { createResources as createCommerceResources } from "./bindings/commerce.js";
@@ -73,9 +75,10 @@ export class GistClient {
     const ideas = createIdeasResources(transport);
     const insights = createInsightsResources(transport);
     const roadmap = createRoadmapResources(transport);
+    const posts = createPostsResources(transport);
     const support = createSupportResources(transport);
     const commerce = createCommerceResources(transport);
-    Object.assign(this, people, crm, content, ideas, insights, roadmap, support, commerce);
+    Object.assign(this, people, crm, content, ideas, insights, roadmap, posts, support, commerce);
   }
 
   get baseUrl(): string {
@@ -97,4 +100,4 @@ export class GistClient {
   }
 }
 
-export interface GistClient extends PeopleResources, CrmResources, ContentResources, IdeasResources, InsightsResources, RoadmapResources, SupportResources, CommerceResources {}
+export interface GistClient extends PeopleResources, CrmResources, ContentResources, IdeasResources, InsightsResources, RoadmapResources, PostsResources, SupportResources, CommerceResources {}

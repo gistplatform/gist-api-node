@@ -95,6 +95,11 @@ assert.equal(typeof client.boards.find, "function");
 assert.equal(client.roadmap, client.roadmap);
 assert.equal(typeof client.roadmap.list, "function");
 assert.equal(typeof client.roadmap.find, "function");
+assert.equal(client.posts, client.posts);
+assert.equal(typeof client.posts.list, "function");
+assert.equal(typeof client.posts.find, "function");
+assert.equal(typeof client.posts.create, "function");
+assert.equal(typeof client.posts.update, "function");
 assert.equal(typeof client.conversations.convertToTicket, "function");
 assert.equal(typeof client.ecommerce.orders.update, "function");
 

@@ -97,6 +97,15 @@ import {
   type NewsItem,
   type NotesResource,
   type PeopleResources,
+  type Post,
+  type PostContent,
+  type PostCreateInput,
+  type PostListParams,
+  type Posts,
+  type PostsResources,
+  type PostState,
+  type PostStatus,
+  type PostUpdateInput,
   type Roadmap,
   type RoadmapListParams,
   type RoadmapPost,
@@ -156,6 +165,7 @@ const content: ContentResources = client;
 const ideasResources: IdeasResources = client;
 const insightsResources: InsightsResources = client;
 const roadmapResources: RoadmapResources = client;
+const postsResources: PostsResources = client;
 const support: SupportResources = client;
 const commerce: CommerceResources = client;
 const ecommerce: Ecommerce = client.ecommerce;
@@ -165,6 +175,7 @@ void content;
 void ideasResources;
 void insightsResources;
 void roadmapResources;
+void postsResources;
 void support;
 void commerce;
 void ecommerce;
@@ -982,6 +993,60 @@ async function typeChecks(): Promise<void> {
   const roadmapVotes: number = roadmapPost.votes;
   const roadmapPublishedAt: string = roadmapPost.published_at;
   const roadmapPostExtension: unknown = roadmapPost.custom_server_field;
+  const posts: Posts = client.posts;
+  const postState: PostState = "draft";
+  const postStatus: PostStatus = "planned";
+  const postListParams: PostListParams = {
+    state: postState,
+    idea_id: 42,
+    page: 2,
+    per_page: 20,
+  };
+  const postsPage: Promise<Page<Post>> = client.posts.list(postListParams);
+  const postsDefaultPage: Promise<Page<Post>> = client.posts.list();
+  const foundPost: Promise<Post> = client.posts.find(7);
+  const foundPostByString: Promise<Post> = client.posts.find("7");
+  const postContent: PostContent = {
+    title: "Export filtered reports",
+    body_html: "<p>Download the selected rows.</p>",
+    board_id: 3,
+    assignee_id: null,
+    custom_draft_field: "kept",
+  };
+  const postResponse: Post = {
+    id: 7,
+    idea_id: 42,
+    state: postState,
+    version: 2,
+    status: postStatus,
+    draft: postContent,
+    live: null,
+    votes: 12,
+    custom_server_field: "kept",
+  };
+  const postId: number = postResponse.id;
+  const postIdeaId: number = postResponse.idea_id;
+  const postStateValue: PostState = postResponse.state;
+  const postVersion: number = postResponse.version;
+  const postStatusValue: PostStatus = postResponse.status;
+  const postDraft: PostContent = postResponse.draft;
+  const postLive: PostContent | null = postResponse.live;
+  const postVotes: number = postResponse.votes;
+  const postExtension: unknown = postResponse.custom_server_field;
+  const postCreateInput: PostCreateInput = { idea_id: 42 };
+  const createdPost: Promise<Post> = client.posts.create(postCreateInput);
+  const postUpdateInput: PostUpdateInput = {
+    title: "Export filtered reports",
+    body_html: "<p>Download the selected rows.</p>",
+    board_id: null,
+    assignee_id: null,
+    version: 2,
+  };
+  const updatedPost: Promise<Post> = client.posts.update(7, postUpdateInput);
+  const updatedPostByString: Promise<Post> = client.posts.update(
+    "7",
+    postUpdateInput,
+  );
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -1216,6 +1281,30 @@ async function typeChecks(): Promise<void> {
   void roadmapVotes;
   void roadmapPublishedAt;
   void roadmapPostExtension;
+  void posts;
+  void postState;
+  void postStatus;
+  void postListParams;
+  void postsPage;
+  void postsDefaultPage;
+  void foundPost;
+  void foundPostByString;
+  void postContent;
+  void postResponse;
+  void postId;
+  void postIdeaId;
+  void postStateValue;
+  void postVersion;
+  void postStatusValue;
+  void postDraft;
+  void postLive;
+  void postVotes;
+  void postExtension;
+  void postCreateInput;
+  void createdPost;
+  void postUpdateInput;
+  void updatedPost;
+  void updatedPostByString;
   void newsItem;
   void store;
   void storeInput;
@@ -1588,6 +1677,38 @@ async function typeChecks(): Promise<void> {
   void client.roadmap.list({ board_id: "3" });
   // @ts-expect-error roadmap.list page must be a number
   void client.roadmap.list({ page: "1" });
+  // @ts-expect-error posts.find requires a string or integer id
+  void client.posts.find(true);
+  // @ts-expect-error posts.list state is constrained
+  void client.posts.list({ state: "archived" });
+  // @ts-expect-error posts.list idea_id must be a number
+  void client.posts.list({ idea_id: "42" });
+  // @ts-expect-error posts.list page must be a number
+  void client.posts.list({ page: "1" });
+  // @ts-expect-error posts.list per_page must be a number
+  void client.posts.list({ per_page: "20" });
+  // @ts-expect-error posts.create requires attributes
+  void client.posts.create();
+  // @ts-expect-error posts.create requires idea_id
+  void client.posts.create({});
+  // @ts-expect-error posts.create idea_id must be a number
+  void client.posts.create({ idea_id: "42" });
+  // @ts-expect-error posts.create attributes must be an object
+  void client.posts.create("bad");
+  // @ts-expect-error posts.update requires a string or integer id
+  void client.posts.update(true, postUpdateInput);
+  // @ts-expect-error posts.update requires attributes
+  void client.posts.update(7);
+  // @ts-expect-error posts.update attributes must be an object
+  void client.posts.update(7, "bad");
+  // @ts-expect-error posts.update requires all five draft fields
+  void client.posts.update(7, { title: "Only title" });
+  // @ts-expect-error posts.update board_id must be a number or null
+  void client.posts.update(7, { ...postUpdateInput, board_id: "3" });
+  // @ts-expect-error posts.update assignee_id must be a number or null
+  void client.posts.update(7, { ...postUpdateInput, assignee_id: "5" });
+  // @ts-expect-error posts.update version must be a number
+  void client.posts.update(7, { ...postUpdateInput, version: "2" });
   // @ts-expect-error conversations.convertToTicket requires ticket_type_id
   void client.conversations.convertToTicket(42, {});
   // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id
