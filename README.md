@@ -968,7 +968,8 @@ await posts.nextPage(); // or for await (const post of posts.autoPagingIter())
 // Retrieve one private post; draft and live payloads are separate fields
 await client.posts.find(7);
 
-// Create a draft post from an idea (idea_id only; duplicates raise 409)
+// Create a draft post from an idea (idea_id only; duplicates raise 409).
+// The new draft has null title and body_html until the first edit.
 await client.posts.create({ idea_id: 42 });
 
 // Replace the complete versioned draft; board_id and assignee_id accept null

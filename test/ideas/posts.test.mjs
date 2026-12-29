@@ -505,15 +505,21 @@ test("RES-413 posts.create creates a draft from an idea id and unwraps the post 
   const mock = createMockHttp(t);
   const path = "/posts";
   const payload = { idea_id: 42 };
+  const newPost = {
+    ...draftPost,
+    version: 1,
+    status: "open",
+    draft: { title: null, body_html: null, board_id: null, assignee_id: null },
+  };
   mock.on("POST", path, {
     status: 200,
-    body: { post: draftPost },
+    body: { post: newPost },
   });
   const attrs = { idea_id: 42 };
 
   const result = await makeClient().posts.create(attrs);
 
-  assert.deepEqual(result, draftPost);
+  assert.deepEqual(result, newPost);
   assert.equal(result.state, "draft");
   assert.equal(result.idea_id, 42);
   assert.deepEqual(attrs, payload);

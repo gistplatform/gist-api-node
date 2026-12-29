@@ -1007,9 +1007,9 @@ async function typeChecks(): Promise<void> {
   const foundPost: Promise<Post> = client.posts.find(7);
   const foundPostByString: Promise<Post> = client.posts.find("7");
   const postContent: PostContent = {
-    title: "Export filtered reports",
-    body_html: "<p>Download the selected rows.</p>",
-    board_id: 3,
+    title: null,
+    body_html: null,
+    board_id: null,
     assignee_id: null,
     custom_draft_field: "kept",
   };

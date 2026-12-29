@@ -13,8 +13,9 @@ export type PostStatus =
   | "not_planned";
 
 export interface PostContent {
-  title: string;
-  body_html: string;
+  // New drafts have no text until the first edit.
+  title: string | null;
+  body_html: string | null;
   board_id: number | null;
   assignee_id: number | null;
   [key: string]: unknown;
