@@ -29,8 +29,8 @@ export type RoadmapStatus =
 export interface RoadmapPost {
   id: number;
   title: string;
-  body_html: string;
-  board_id: number;
+  body_html: string | null;
+  board_id: number | null;
   status: RoadmapStatus;
   votes: number;
   published_at: string;

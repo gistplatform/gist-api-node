@@ -38,6 +38,11 @@ const secondPost = {
   title: "Scheduled exports",
   status: "in_progress",
 };
+const postWithNullFields = {
+  ...post,
+  body_html: null,
+  board_id: null,
+};
 const invalid = {
   errors: [{ code: "invalid_record", message: "Invalid Feedback parameters" }],
 };
@@ -242,14 +247,17 @@ test("RES-407 roadmap.find fetches a live roadmap post by public post ID and unw
   const path = "/roadmap/7";
   mock.on("GET", path, {
     status: 200,
-    body: { post, extra: "ignored" },
+    body: { post: postWithNullFields, extra: "ignored" },
   });
 
   const result = await makeClient().roadmap.find(7);
 
-  assert.deepEqual(result, post);
+  assert.deepEqual(result, postWithNullFields);
   assert.equal(result.id, 7);
-  assert.equal(result.board_id, 3);
+  assert.equal(Object.hasOwn(result, "body_html"), true);
+  assert.equal(result.body_html, null);
+  assert.equal(Object.hasOwn(result, "board_id"), true);
+  assert.equal(result.board_id, null);
   assert.equal(result.status, "planned");
   assert.equal(result.votes, 12);
   assert.equal(result.published_at, "2026-12-20T10:00:00.000Z");
@@ -266,7 +274,7 @@ test("RES-407 roadmap.find fetches a live roadmap post by public post ID and unw
 
 test("RES-408 roadmap.find returns 404 for unpublished posts without draft lookup and covers ids, encoding, permission and retries", async (t) => {
   const mock = createMockHttp(t);
-  const token = "tok";
+  const token = "secret-roadmap-primary-token";
   const readonlyToken = "sk-gist-read-only";
   const oauthToken = "oauth-no-ideas";
   const readonly = new GistClient({ accessToken: readonlyToken });
@@ -277,7 +285,7 @@ test("RES-408 roadmap.find returns 404 for unpublished posts without draft looku
     maxRetries: 2,
     pause: (seconds) => pauses.push(seconds),
   });
-  const client = makeClient();
+  const client = makeClient({ accessToken: token });
   const missingPath = "/roadmap/8";
   const encodedPath = "/roadmap/bad%2Eid";
   const readonlyPath = "/roadmap/7";
@@ -354,8 +362,9 @@ test("RES-408 roadmap.find returns 404 for unpublished posts without draft looku
       error.stack ?? "",
       inspect(error, { depth: null, showHidden: true }),
     ]) {
-      assert.equal(text.includes(readonlyToken), false);
-      assert.equal(text.includes(oauthToken), false);
+      for (const credential of [token, readonlyToken, oauthToken]) {
+        assert.equal(text.includes(credential), false);
+      }
     }
   }
 

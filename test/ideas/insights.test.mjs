@@ -791,7 +791,7 @@ test("RES-400 insights.extraction scopes results to the same full key and surfac
         code: "not_found",
         field: null,
         value: null,
-        message: "Couldn't find InsightExtraction",
+        message: "Couldn't find Insight_extraction",
       },
     ],
   };
@@ -836,7 +836,7 @@ test("RES-400 insights.extraction scopes results to the same full key and surfac
   await rejectsWith(
     () => other.insights.extraction("shared-42"),
     NotFoundError,
-    "Couldn't find InsightExtraction",
+    "Couldn't find Insight_extraction",
     (error) => {
       errors.push(error);
       assert.equal(error.status, 404);

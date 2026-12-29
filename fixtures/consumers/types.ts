@@ -794,8 +794,6 @@ async function typeChecks(): Promise<void> {
   const ideaIssueUnlinkInput: IdeaIssueUnlinkInput = { confirm: true };
   const unlinkedIdeaIssue: Promise<IdeaIssuesResult> =
     client.ideaIssues.unlink(42, 7, ideaIssueUnlinkInput);
-  const unlinkedIdeaIssueWithoutAttrs: Promise<IdeaIssuesResult> =
-    client.ideaIssues.unlink(42, 7);
   const insights: Insights = client.insights;
   const insightOriginValue: InsightOrigin = "external";
   const insightKindValue: InsightKind = "asked";
@@ -997,8 +995,17 @@ async function typeChecks(): Promise<void> {
   };
   const roadmapPostId: number = roadmapPost.id;
   const roadmapTitle: string = roadmapPost.title;
-  const roadmapBodyHtml: string = roadmapPost.body_html;
-  const roadmapBoardId: number = roadmapPost.board_id;
+  const roadmapBodyHtml: string | null = roadmapPost.body_html;
+  const roadmapBoardId: number | null = roadmapPost.board_id;
+  // @ts-expect-error body_html may be null and must be narrowed
+  const requiredRoadmapBodyHtml: string = roadmapPost.body_html;
+  // @ts-expect-error board_id may be null and must be narrowed
+  const requiredRoadmapBoardId: number = roadmapPost.board_id;
+  const nullableRoadmapPost: RoadmapPost = {
+    ...roadmapPost,
+    body_html: null,
+    board_id: null,
+  };
   const roadmapPostStatus: RoadmapStatus = roadmapPost.status;
   const roadmapVotes: number = roadmapPost.votes;
   const roadmapPublishedAt: string = roadmapPost.published_at;
@@ -1284,7 +1291,6 @@ async function typeChecks(): Promise<void> {
   void ideaIssueStatusEvent;
   void ideaIssueUnlinkInput;
   void unlinkedIdeaIssue;
-  void unlinkedIdeaIssueWithoutAttrs;
   void insights;
   void insightOriginValue;
   void insightKindValue;
@@ -1360,6 +1366,9 @@ async function typeChecks(): Promise<void> {
   void roadmapTitle;
   void roadmapBodyHtml;
   void roadmapBoardId;
+  void requiredRoadmapBodyHtml;
+  void requiredRoadmapBoardId;
+  void nullableRoadmapPost;
   void roadmapPostStatus;
   void roadmapVotes;
   void roadmapPublishedAt;
@@ -1705,6 +1714,8 @@ async function typeChecks(): Promise<void> {
   void client.ideaIssues.statusEvent(true, 7, ideaIssueStatusEventInput);
   // @ts-expect-error ideaIssues.statusEvent requires a string or integer issue id
   void client.ideaIssues.statusEvent(42, true, ideaIssueStatusEventInput);
+  // @ts-expect-error ideaIssues.unlink requires attributes
+  void client.ideaIssues.unlink(42, 7);
   // @ts-expect-error ideaIssues.unlink confirm must be boolean
   void client.ideaIssues.unlink(42, 7, { confirm: "true" });
   // @ts-expect-error ideaIssues.unlink requires a string or integer idea id

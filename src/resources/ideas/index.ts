@@ -218,7 +218,7 @@ export interface IdeaIssues {
   unlink(
     ideaId: string | number,
     issueId: string | number,
-    attrs?: IdeaIssueUnlinkInput,
+    attrs: IdeaIssueUnlinkInput,
   ): Promise<IdeaIssuesResult>;
 }
 

@@ -1684,6 +1684,7 @@ test("ticket create and update do not retry after a lost response or 503 with re
   assert.deepEqual(pauses, []);
   assert.equal(mock.unexpected.length, 0);
 
+  mock.restore();
   const unavailable = createMockHttp(t);
   const secondClient = new GistClient({
     accessToken: "tok",

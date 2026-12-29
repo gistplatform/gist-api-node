@@ -983,7 +983,7 @@ test("ideaIssues maps scope, read-only, hidden workspace, validation and provide
         code: "not_found",
         field: null,
         value: null,
-        message: "Couldn't find IdeaIssue",
+        message: "Couldn't find Idea_issue",
       },
     ],
   };
@@ -1070,7 +1070,7 @@ test("ideaIssues maps scope, read-only, hidden workspace, validation and provide
   await rejectsWith(
     () => client.ideaIssues.list(45),
     NotFoundError,
-    "Couldn't find IdeaIssue",
+    "Couldn't find Idea_issue",
     (error) => {
       assert.equal(error.status, 404);
       assert.equal(error.code, "not_found");
@@ -1218,7 +1218,7 @@ test("ideaIssues sync, refresh, event and unlink map permission, validation, con
         code: "not_found",
         field: null,
         value: null,
-        message: "Couldn't find IdeaIssue",
+        message: "Couldn't find Idea_issue",
       },
     ],
   };
@@ -1329,7 +1329,7 @@ test("ideaIssues sync, refresh, event and unlink map permission, validation, con
   await rejectsWith(
     () => makeClient().ideaIssues.refresh(47, 7),
     NotFoundError,
-    "Couldn't find IdeaIssue",
+    "Couldn't find Idea_issue",
     (error) => {
       assert.equal(error.status, 404);
       assert.equal(error.code, "not_found");

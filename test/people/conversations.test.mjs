@@ -800,6 +800,7 @@ test("conversation conversion does not retry after a lost response or 503 with r
   assert.deepEqual(pauses, []);
   assert.equal(mock.unexpected.length, 0);
 
+  mock.restore();
   const unavailable = createMockHttp(t);
   const secondClient = new GistClient({
     accessToken: "tok",

@@ -16,8 +16,6 @@ function caseRange(prefix, first, last) {
 }
 
 export const OPERATION_COUNT = 189;
-// Explicit ranges for implemented slices. Later slices may add noncontiguous
-// ranges without weakening the exact expected set.
 export const EXPECTED_CASE_RANGES = Object.freeze([
   Object.freeze({ prefix: 'CORE', first: 1, last: 132 }),
   Object.freeze({ prefix: 'RES', first: 1, last: 428 }),
