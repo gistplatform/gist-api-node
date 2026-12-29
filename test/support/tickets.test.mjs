@@ -72,6 +72,18 @@ const archivedState = {
   archived: true,
 };
 
+const note = {
+  id: 21,
+  ticket_id: 7,
+  message_type: "note",
+  is_inbound: false,
+  created_at: 1735000200,
+  updated_at: 1735000200,
+  channel: "api",
+  author: { type: "teammate", id: 5, email: "ada@example.com" },
+  body: "Stock checked",
+};
+
 const ticket = {
   id: 7,
   number: 42,
@@ -1152,6 +1164,352 @@ test("RES-346 tickets.update preserves false skip_notifications and custom field
   }
 });
 
+test("RES-347 tickets.messages requests notes with paging filters and returns a messages Page [op:tickets.messages]", async (t) => {
+  const mock = createMockHttp(t);
+  const urlPath =
+    "/tickets/7/messages?page=2&per_page=50&order_by=created_at&order=desc";
+  const page = {
+    first: `https://api.getgist.com${urlPath}`,
+    last: `https://api.getgist.com${urlPath}`,
+  };
+  mock.on("GET", urlPath, {
+    status: 200,
+    body: { messages: [note], pages: page },
+  });
+
+  const list = await makeClient().tickets.messages(7, {
+    page: 2,
+    per_page: 50,
+    order_by: "created_at",
+    order: "desc",
+  });
+
+  assert.ok(list instanceof Page);
+  assert.deepEqual(list.records, [note]);
+  assert.deepEqual(list.pages, page);
+  assert.equal(list.hasNextPage(), false);
+  assert.equal(await list.nextPage(), null);
+  assert.equal(mock.requests.length, 1);
+  const request = mock.requests[0];
+  assert.equal(request.method, "GET");
+  assert.equal(request.path, urlPath);
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal("content-type" in request.headers, false);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-348 tickets.messages preserves cursor order and returns an empty messages array page", async (t) => {
+  const mock = createMockHttp(t);
+  const cursor =
+    "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMTUwMDAwMDAwLDdd.1735000200000000";
+  const nextCursor =
+    "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMTAwMDAwMDAwLDZd.1735000200000000";
+  const path =
+    `/tickets/7/messages?per_page=1&order_by=updated_at&order=asc&starting_after=${cursor}`;
+  const nextPath =
+    `/tickets/7/messages?per_page=1&order_by=updated_at&order=asc&starting_after=${nextCursor}`;
+  const nextUrl = `https://api.getgist.com${nextPath}`;
+  mock.on("GET", path, {
+    status: 200,
+    body: {
+      messages: [note],
+      pages: { next: nextUrl, starting_after: cursor },
+    },
+  });
+  mock.on("GET", nextPath, {
+    status: 200,
+    body: { messages: [], pages: {} },
+  });
+
+  const firstPage = await makeClient().tickets.messages(7, {
+    per_page: 1,
+    order_by: "updated_at",
+    order: "asc",
+    starting_after: cursor,
+  });
+
+  assert.ok(firstPage instanceof Page);
+  assert.deepEqual(firstPage.records, [note]);
+  assert.deepEqual(firstPage.pages, { next: nextUrl, starting_after: cursor });
+  assert.equal(firstPage.hasNextPage(), true);
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.requests[0].path, path);
+
+  const emptyPage = await firstPage.nextPage();
+
+  assert.ok(emptyPage instanceof Page);
+  assert.equal(emptyPage.length, 0);
+  assert.deepEqual(emptyPage.records, []);
+  assert.deepEqual(emptyPage.pages, {});
+  assert.equal(emptyPage.hasNextPage(), false);
+  assert.equal(await emptyPage.nextPage(), null);
+  assert.equal(mock.requests.length, 2);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path]),
+    [
+      ["GET", path],
+      ["GET", nextPath],
+    ],
+  );
+  assert.ok(mock.requests.every((request) => request.headers.authorization === "Bearer tok"));
+  assert.ok(mock.requests.every((request) => !("content-type" in request.headers)));
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-349 tickets.add_note posts a private note with actor and unwraps the message envelope [op:tickets.add_note]", async (t) => {
+  const mock = createMockHttp(t);
+  const payload = {
+    teammate_id: 5,
+    body: "Stock checked",
+    message_type: "note",
+  };
+  mock.on("POST", "/tickets/7/messages", {
+    status: 200,
+    body: { message: note, extra: "ignored" },
+  });
+
+  const result = await makeClient().tickets.addNote(7, payload);
+
+  assert.deepEqual(result, note);
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, "/tickets/7/messages");
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+  assert.ok(mock.requests.every((entry) => !entry.path.startsWith("/conversations/")));
+});
+
+test("RES-350 tickets.add_note accepts bot and email actors and rejects a public reply", async (t) => {
+  const mock = createMockHttp(t);
+  const botNote = {
+    ...note,
+    id: 22,
+    author: { type: "bot" },
+    body: "Automated note",
+  };
+  const humanNote = { ...note, id: 23, body: "Reviewing" };
+  const botPayload = { from: { type: "bot" }, body: "Automated note" };
+  const humanPayload = { email: "ada@example.com", body: "Reviewing" };
+  const replyPayload = {
+    teammate_id: 5,
+    body: "Public?",
+    message_type: "reply",
+  };
+  mock.on("POST", "/tickets/7/messages", [
+    { status: 200, body: { message: botNote } },
+    { status: 200, body: { message: humanNote } },
+    {
+      status: 422,
+      body: {
+        errors: [
+          {
+            code: "internal_ticket_notes_only",
+            message: "Internal tickets accept notes only.",
+          },
+        ],
+      },
+    },
+  ]);
+  const client = makeClient();
+
+  const botResult = await client.tickets.addNote(7, botPayload);
+  const humanResult = await client.tickets.addNote(7, humanPayload);
+
+  assert.deepEqual(botResult, botNote);
+  assert.deepEqual(botResult.author, { type: "bot" });
+  assert.deepEqual(humanResult, humanNote);
+  assert.deepEqual(humanResult.author, {
+    type: "teammate",
+    id: 5,
+    email: "ada@example.com",
+  });
+  await assert.rejects(
+    () => client.tickets.addNote(7, replyPayload),
+    (error) => {
+      assert.ok(error instanceof UnprocessableEntityError);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "internal_ticket_notes_only");
+      assert.equal(error.message, "Internal tickets accept notes only.");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 3);
+  assert.deepEqual(
+    mock.requests.map((request) => request.text()),
+    [botPayload, humanPayload, replyPayload].map((payload) =>
+      JSON.stringify(payload),
+    ),
+  );
+  assert.ok(
+    mock.requests.every(
+      (request) =>
+        request.method === "POST" &&
+        request.path === "/tickets/7/messages" &&
+        request.headers.authorization === "Bearer tok" &&
+        request.headers["content-type"] === "application/json",
+    ),
+  );
+  assert.ok(mock.requests.every((request) => !request.path.startsWith("/conversations/")));
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-351 tickets.assign assigns a teammate and unwraps the ticket envelope [op:tickets.assign]", async (t) => {
+  const mock = createMockHttp(t);
+  const assigned = {
+    ...ticket,
+    teammate_assigned_id: 5,
+    team_assigned_id: null,
+  };
+  const payload = { assignee_id: 5, from: { type: "bot" } };
+  mock.on("PATCH", "/tickets/7/assign", {
+    status: 200,
+    body: { ticket: assigned, extra: "ignored" },
+  });
+
+  const result = await makeClient().tickets.assign(7, payload);
+
+  assert.deepEqual(result, assigned);
+  assert.equal(result.teammate_assigned_id, 5);
+  assert.equal(result.team_assigned_id, null);
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "PATCH");
+  assert.equal(request.path, "/tickets/7/assign");
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+});
+
+test("RES-352 tickets.assign assigns a team and clears the assignment with explicit null", async (t) => {
+  const mock = createMockHttp(t);
+  const teamTicket = {
+    ...ticket,
+    team_assigned_id: 9,
+    teammate_assigned_id: null,
+  };
+  const unassigned = {
+    ...ticket,
+    team_assigned_id: null,
+    teammate_assigned_id: null,
+  };
+  const teamPayload = { assignee_id: 9, assignee_type: "team" };
+  const nullPayload = { assignee_id: null };
+  mock.on("PATCH", "/tickets/7/assign", [
+    { status: 200, body: { ticket: teamTicket } },
+    { status: 200, body: { ticket: unassigned } },
+  ]);
+  const client = makeClient();
+
+  const teamResult = await client.tickets.assign(7, teamPayload);
+  const clearedResult = await client.tickets.assign(7, nullPayload);
+
+  assert.equal(teamResult.team_assigned_id, 9);
+  assert.equal(teamResult.teammate_assigned_id, null);
+  assert.equal(clearedResult.team_assigned_id, null);
+  assert.equal(mock.requests.length, 2);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.text()]),
+    [
+      ["PATCH", "/tickets/7/assign", JSON.stringify(teamPayload)],
+      ["PATCH", "/tickets/7/assign", '{"assignee_id":null}'],
+    ],
+  );
+  assert.equal(mock.requests[1].json().assignee_id, null);
+  assert.ok(
+    mock.requests.every(
+      (request) =>
+        request.headers.authorization === "Bearer tok" &&
+        request.headers["content-type"] === "application/json",
+    ),
+  );
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-353 tickets.change_status closes a ticket and unwraps the ticket envelope [op:tickets.change_status]", async (t) => {
+  const mock = createMockHttp(t);
+  const closed = { ...ticket, state: "closed", snoozed_until: null };
+  const payload = { state: "closed", from: { type: "bot" } };
+  mock.on("PATCH", "/tickets/7/status", {
+    status: 200,
+    body: { ticket: closed, extra: "ignored" },
+  });
+
+  const result = await makeClient().tickets.changeStatus(7, payload);
+
+  assert.deepEqual(result, closed);
+  assert.equal(result.state, "closed");
+  assert.equal(result.snoozed_until, null);
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "PATCH");
+  assert.equal(request.path, "/tickets/7/status");
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+});
+
+test("RES-354 tickets.change_status snoozes until an explicit timestamp and surfaces the customer-ticket refusal", async (t) => {
+  const mock = createMockHttp(t);
+  const wake = 1800000000;
+  const snoozed = { ...ticket, state: "snoozed", snoozed_until: wake };
+  const payload = {
+    state: "snoozed",
+    snooze_until: wake,
+    email: "ada@example.com",
+  };
+  mock.on("PATCH", "/tickets/7/status", {
+    status: 200,
+    body: { ticket: snoozed },
+  });
+  mock.on("PATCH", "/tickets/8/status", {
+    status: 422,
+    body: {
+      errors: [
+        {
+          code: "use_conversation",
+          message: "Use the conversation for this customer ticket.",
+        },
+      ],
+    },
+  });
+  const client = makeClient();
+
+  const result = await client.tickets.changeStatus(7, payload);
+
+  assert.deepEqual(result, snoozed);
+  assert.equal(result.state, "snoozed");
+  assert.equal(result.snoozed_until, wake);
+  await assert.rejects(
+    () => client.tickets.changeStatus(8, { state: "closed", teammate_id: 5 }),
+    (error) => {
+      assert.ok(error instanceof UnprocessableEntityError);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "use_conversation");
+      assert.equal(error.message, "Use the conversation for this customer ticket.");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 2);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.text()]),
+    [
+      ["PATCH", "/tickets/7/status", JSON.stringify(payload)],
+      [
+        "PATCH",
+        "/tickets/8/status",
+        JSON.stringify({ state: "closed", teammate_id: 5 }),
+      ],
+    ],
+  );
+  assert.ok(mock.requests.every((request) => !request.path.startsWith("/conversations/")));
+  assert.equal(mock.unexpected.length, 0);
+});
+
 test("ticket writes reject invalid ids and non-object attributes before I/O", async (t) => {
   const mock = createMockHttp(t);
   const client = makeClient();
@@ -1390,5 +1748,366 @@ test("ticket reads retry GET 503 once", async (t) => {
   );
   assert.equal(pauses.length, 1);
   assert.ok(pauses[0] >= 0.5 && pauses[0] <= 0.625);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket private activity methods reject invalid ticket ids and non-object attributes before I/O", async (t) => {
+  const mock = createMockHttp(t);
+  const client = makeClient();
+  for (const [invalid, ErrorClass, message] of [
+    [null, TypeError, "ticket_id is required"],
+    [undefined, TypeError, "ticket_id is required"],
+    ["", RangeError, "ticket_id is required"],
+    [" ", RangeError, "ticket_id is required"],
+    [".", RangeError, "ticket_id is invalid"],
+    ["..", RangeError, "ticket_id is invalid"],
+  ]) {
+    await rejectsWith(() => client.tickets.messages(invalid), ErrorClass, message);
+    await rejectsWith(
+      () => client.tickets.addNote(invalid, { body: "Note" }),
+      ErrorClass,
+      message,
+    );
+    await rejectsWith(
+      () => client.tickets.assign(invalid, { assignee_id: 5 }),
+      ErrorClass,
+      message,
+    );
+    await rejectsWith(
+      () => client.tickets.changeStatus(invalid, { state: "closed" }),
+      ErrorClass,
+      message,
+    );
+  }
+  await rejectsWith(
+    () => client.tickets.addNote(7, "bad"),
+    TypeError,
+    "attributes must be an object",
+  );
+  await rejectsWith(
+    () => client.tickets.assign(7, "bad"),
+    TypeError,
+    "attributes must be an object",
+  );
+  await rejectsWith(
+    () => client.tickets.changeStatus(7, "bad"),
+    TypeError,
+    "attributes must be an object",
+  );
+  assert.equal(mock.requests.length, 0);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket private activity methods map paging, auth, scope, unavailable and validation errors", async (t) => {
+  const mock = createMockHttp(t);
+  const authBody = { email: "ada@example.com", body: "Note" };
+  const blankBody = { teammate_id: 5, body: " " };
+  mock.on("GET", "/tickets/7/messages?page=0", {
+    status: 400,
+    body: {
+      errors: [
+        { code: "invalid_parameters", message: "Invalid ticket pagination" },
+      ],
+    },
+  });
+  mock.on("POST", "/tickets/8/messages", [
+    {
+      status: 401,
+      body: {
+        errors: [
+          {
+            code: "authentication_failed",
+            message: "Access token is missing in the request",
+          },
+        ],
+      },
+    },
+    {
+      status: 422,
+      body: {
+        errors: [
+          {
+            code: "not_valid",
+            field: "body",
+            message: "Write a note within the message limit.",
+          },
+        ],
+      },
+    },
+  ]);
+  mock.on("PATCH", "/tickets/7/assign", {
+    status: 403,
+    body: {
+      errors: [
+        {
+          code: "action_forbidden",
+          message: "This API key is read only",
+        },
+      ],
+    },
+  });
+  mock.on("PATCH", "/tickets/9/status", {
+    status: 404,
+    body: {
+      errors: [
+        {
+          code: "not_found",
+          field: "id",
+          value: "9",
+          message: "Couldn't find Ticket",
+        },
+      ],
+    },
+  });
+  mock.on("GET", "/tickets/10/messages", {
+    status: 422,
+    body: {
+      errors: [
+        {
+          code: "use_conversation",
+          message: "Use the conversation for this customer ticket.",
+        },
+      ],
+    },
+  });
+  const client = makeClient();
+
+  await assert.rejects(
+    () => client.tickets.messages(7, { page: 0 }),
+    (error) => {
+      assert.ok(error instanceof BadRequestError);
+      assert.equal(error.status, 400);
+      assert.equal(error.code, "invalid_parameters");
+      assert.equal(error.message, "Invalid ticket pagination");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.addNote(8, authBody),
+    (error) => {
+      assert.ok(error instanceof AuthenticationError);
+      assert.equal(error.status, 401);
+      assert.equal(error.code, "authentication_failed");
+      assert.equal(error.message, "Access token is missing in the request");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.assign(7, { assignee_id: 5 }),
+    (error) => {
+      assert.ok(error instanceof PermissionError);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+      assert.equal(error.message, "This API key is read only");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.changeStatus(9, { state: "closed" }),
+    (error) => {
+      assert.ok(error instanceof NotFoundError);
+      assert.equal(error.status, 404);
+      assert.equal(error.code, "not_found");
+      assert.equal(error.message, "Couldn't find Ticket");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.addNote(8, blankBody),
+    (error) => {
+      assert.ok(error instanceof UnprocessableEntityError);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "not_valid");
+      assert.equal(error.message, "Write a note within the message limit.");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.messages(10),
+    (error) => {
+      assert.ok(error instanceof UnprocessableEntityError);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "use_conversation");
+      assert.equal(error.message, "Use the conversation for this customer ticket.");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 6);
+  assert.deepEqual(
+    mock.requests.map((request) => [
+      request.method,
+      request.path,
+      request.method === "GET" ? null : request.text(),
+    ]),
+    [
+      ["GET", "/tickets/7/messages?page=0", null],
+      ["POST", "/tickets/8/messages", JSON.stringify(authBody)],
+      ["PATCH", "/tickets/7/assign", JSON.stringify({ assignee_id: 5 })],
+      ["PATCH", "/tickets/9/status", JSON.stringify({ state: "closed" })],
+      ["POST", "/tickets/8/messages", JSON.stringify(blankBody)],
+      ["GET", "/tickets/10/messages", null],
+    ],
+  );
+  assert.ok(mock.requests.every((request) => !request.path.startsWith("/conversations/")));
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket private activity methods retry 429 on writes and GET transient failures", async (t) => {
+  const mock = createMockHttp(t);
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const pauses = [];
+  const client = new GistClient({
+    accessToken: "tok",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const notePayload = { teammate_id: 5, body: "Retry note" };
+  const retryNote = {
+    id: 21,
+    ticket_id: 7,
+    message_type: "note",
+    author: { type: "teammate", id: 5 },
+    body: "Retry note",
+  };
+  mock.on("GET", "/tickets/7/messages", [
+    { status: 503, body: { status: "error", errors: "Unavailable" } },
+    {
+      status: 200,
+      body: { messages: [], pages: {} },
+    },
+  ]);
+  mock.on("GET", "/tickets/6/messages", [
+    { fail: timeout, phase: "request" },
+    {
+      status: 200,
+      body: { messages: [], pages: {} },
+    },
+  ]);
+  mock.on("POST", "/tickets/7/messages", [
+    { status: 429, body: { message: "Too many requests" } },
+    { status: 200, body: { message: retryNote } },
+  ]);
+  mock.on("PATCH", "/tickets/7/assign", [
+    { status: 429, body: { message: "Too many requests" } },
+    {
+      status: 200,
+      body: { ticket: { ...ticket, teammate_assigned_id: 5 } },
+    },
+  ]);
+  mock.on("PATCH", "/tickets/7/status", [
+    { status: 429, body: { message: "Too many requests" } },
+    {
+      status: 200,
+      body: { ticket: { ...ticket, state: "closed" } },
+    },
+  ]);
+
+  assert.deepEqual((await client.tickets.messages(7)).records, []);
+  assert.deepEqual((await client.tickets.messages(6)).records, []);
+  assert.deepEqual(await client.tickets.addNote(7, notePayload), retryNote);
+  assert.equal(
+    (await client.tickets.assign(7, { assignee_id: 5 })).teammate_assigned_id,
+    5,
+  );
+  assert.equal(
+    (await client.tickets.changeStatus(7, { state: "closed" })).state,
+    "closed",
+  );
+
+  assert.equal(mock.requests.length, 10);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path]),
+    [
+      ["GET", "/tickets/7/messages"],
+      ["GET", "/tickets/7/messages"],
+      ["GET", "/tickets/6/messages"],
+      ["GET", "/tickets/6/messages"],
+      ["POST", "/tickets/7/messages"],
+      ["POST", "/tickets/7/messages"],
+      ["PATCH", "/tickets/7/assign"],
+      ["PATCH", "/tickets/7/assign"],
+      ["PATCH", "/tickets/7/status"],
+      ["PATCH", "/tickets/7/status"],
+    ],
+  );
+  assert.equal(
+    mock.requests[4].text(),
+    JSON.stringify(notePayload),
+  );
+  assert.equal(
+    mock.requests[5].text(),
+    JSON.stringify(notePayload),
+  );
+  assert.equal(pauses.length, 5);
+  assert.ok(pauses[0] >= 0.5 && pauses[0] <= 0.625);
+  assert.ok(pauses[1] >= 0.5 && pauses[1] <= 0.625);
+  assert.equal(pauses[2], 1);
+  assert.equal(pauses[3], 1);
+  assert.equal(pauses[4], 1);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket private activity writes do not retry after a lost response or 503 with retries enabled", async (t) => {
+  const mock = createMockHttp(t);
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const pauses = [];
+  const client = new GistClient({
+    accessToken: "tok",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const noteBody = { teammate_id: 5, body: "Lost" };
+  const assignBody = { assignee_id: 5 };
+  const statusBody = { state: "closed" };
+  mock.on("POST", "/tickets/7/messages", {
+    fail: timeout,
+    phase: "request",
+  });
+  mock.on("PATCH", "/tickets/8/assign", {
+    status: 503,
+    body: { status: "error", errors: "Unavailable" },
+  });
+  mock.on("PATCH", "/tickets/9/status", {
+    fail: timeout,
+    phase: "request",
+  });
+
+  await assert.rejects(
+    () => client.tickets.addNote(7, noteBody),
+    (error) => {
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.assign(8, assignBody),
+    (error) => {
+      assert.ok(error instanceof ServerError);
+      assert.equal(error.status, 503);
+      assert.equal(error.message, "Unavailable");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.changeStatus(9, statusBody),
+    (error) => {
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 3);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.text()]),
+    [
+      ["POST", "/tickets/7/messages", JSON.stringify(noteBody)],
+      ["PATCH", "/tickets/8/assign", JSON.stringify(assignBody)],
+      ["PATCH", "/tickets/9/status", JSON.stringify(statusBody)],
+    ],
+  );
+  assert.deepEqual(pauses, []);
   assert.equal(mock.unexpected.length, 0);
 });

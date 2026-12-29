@@ -59,6 +59,10 @@ assert.equal(typeof client.tickets.find, "function");
 assert.equal(typeof client.tickets.search, "function");
 assert.equal(typeof client.tickets.create, "function");
 assert.equal(typeof client.tickets.update, "function");
+assert.equal(typeof client.tickets.messages, "function");
+assert.equal(typeof client.tickets.addNote, "function");
+assert.equal(typeof client.tickets.assign, "function");
+assert.equal(typeof client.tickets.changeStatus, "function");
 assert.equal(typeof client.conversations.convertToTicket, "function");
 assert.equal(typeof client.ecommerce.orders.update, "function");
 

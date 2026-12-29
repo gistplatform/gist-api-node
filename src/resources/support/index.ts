@@ -188,6 +188,62 @@ export interface ConversationConvertToTicketInput extends TicketWriteFields {
 
 export interface TicketUpdateInput extends TicketWriteFields {}
 
+export interface TicketMessagesParams {
+  page?: number;
+  per_page?: number;
+  sort?: TicketSort;
+  order_by?: TicketSort;
+  order?: TicketOrder;
+  starting_after?: string;
+}
+
+export interface TicketMessageAuthor {
+  type: string;
+  id?: number;
+  email?: string;
+  [key: string]: unknown;
+}
+
+export interface TicketMessage {
+  id: number;
+  ticket_id: number;
+  message_type?: string;
+  body?: string;
+  author?: TicketMessageAuthor | null;
+  [key: string]: unknown;
+}
+
+export interface TicketAddNoteInput {
+  body: string;
+  message_type?: "note";
+  teammate_id?: number;
+  email?: string;
+  from?: TicketActorFrom;
+  [key: string]: unknown;
+}
+
+export type TicketAssigneeType = "teammate" | "team";
+
+export interface TicketAssignInput {
+  assignee_id?: number | null;
+  assignee_type?: TicketAssigneeType;
+  teammate_id?: number;
+  email?: string;
+  from?: TicketActorFrom;
+  [key: string]: unknown;
+}
+
+export type TicketStatus = "open" | "closed" | "snoozed";
+
+export interface TicketChangeStatusInput {
+  state: TicketStatus;
+  snooze_until?: number;
+  teammate_id?: number;
+  email?: string;
+  from?: TicketActorFrom;
+  [key: string]: unknown;
+}
+
 export interface TicketTypes {
   list(params?: TicketTypesListParams): Promise<Page<TicketType>>;
   find(id: string | number, params?: TicketTypesFindParams): Promise<TicketType>;
@@ -206,6 +262,16 @@ export interface Tickets {
   ): Promise<Page<Ticket>>;
   create(attrs: TicketCreateInput): Promise<Ticket>;
   update(id: string | number, attrs: TicketUpdateInput): Promise<Ticket>;
+  messages(
+    ticketId: string | number,
+    params?: TicketMessagesParams,
+  ): Promise<Page<TicketMessage>>;
+  addNote(ticketId: string | number, attrs: TicketAddNoteInput): Promise<TicketMessage>;
+  assign(ticketId: string | number, attrs: TicketAssignInput): Promise<Ticket>;
+  changeStatus(
+    ticketId: string | number,
+    attrs: TicketChangeStatusInput,
+  ): Promise<Ticket>;
 }
 
 export interface SupportResources {
@@ -313,6 +379,42 @@ export function createSupportResources(transport: Transport): SupportResources {
       const body = await transport.request(
         "PATCH",
         path("tickets", validated),
+        { body: mergeAttributes(attrs), expect: "ticket" },
+      );
+      return unwrap(body, "ticket") as Ticket;
+    },
+    async messages(ticketId, params) {
+      const validated = requireId(ticketId, "ticket_id");
+      return await listPage<TicketMessage>(
+        transport,
+        path("tickets", validated, "messages"),
+        "messages",
+        params,
+      );
+    },
+    async addNote(ticketId, attrs) {
+      const validated = requireId(ticketId, "ticket_id");
+      const body = await transport.request(
+        "POST",
+        path("tickets", validated, "messages"),
+        { body: mergeAttributes(attrs), expect: "message" },
+      );
+      return unwrap(body, "message") as TicketMessage;
+    },
+    async assign(ticketId, attrs) {
+      const validated = requireId(ticketId, "ticket_id");
+      const body = await transport.request(
+        "PATCH",
+        path("tickets", validated, "assign"),
+        { body: mergeAttributes(attrs), expect: "ticket" },
+      );
+      return unwrap(body, "ticket") as Ticket;
+    },
+    async changeStatus(ticketId, attrs) {
+      const validated = requireId(ticketId, "ticket_id");
+      const body = await transport.request(
+        "PATCH",
+        path("tickets", validated, "status"),
         { body: mergeAttributes(attrs), expect: "ticket" },
       );
       return unwrap(body, "ticket") as Ticket;

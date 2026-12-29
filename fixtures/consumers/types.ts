@@ -60,16 +60,24 @@ import {
   type Tag,
   type Ticket,
   type TicketActorFrom,
+  type TicketAddNoteInput,
+  type TicketAssigneeType,
+  type TicketAssignInput,
+  type TicketChangeStatusInput,
   type TicketContactIdentifier,
   type TicketCreateInput,
   type TicketFilterQuery,
   type TicketKind,
+  type TicketMessage,
+  type TicketMessageAuthor,
   type TicketMessageFrom,
   type TicketMessageInput,
+  type TicketMessagesParams,
   type TicketOrder,
   type TicketSort,
   type TicketState,
   type TicketStates,
+  type TicketStatus,
   type TicketType,
   type TicketTypeField,
   type TicketTypes,
@@ -437,6 +445,44 @@ async function typeChecks(): Promise<void> {
   };
   const updatedTicket: Promise<Ticket> =
     client.tickets.update(7, ticketUpdateInput);
+  const ticketMessagesParams: TicketMessagesParams = {
+    page: 2,
+    per_page: 50,
+    sort: ticketSort,
+    order: ticketOrder,
+    starting_after: "cursor.bound",
+  };
+  const ticketNotesPage: Promise<Page<TicketMessage>> =
+    client.tickets.messages(7, ticketMessagesParams);
+  const ticketNoteInput: TicketAddNoteInput = {
+    body: "Stock checked",
+    message_type: "note",
+    teammate_id: 5,
+  };
+  const ticketNoteAuthor: TicketMessageAuthor = {
+    type: "teammate",
+    id: 5,
+    email: "ada@example.com",
+  };
+  const addedNote: Promise<TicketMessage> =
+    client.tickets.addNote(7, ticketNoteInput);
+  const ticketAssigneeType: TicketAssigneeType = "team";
+  const ticketAssignInput: TicketAssignInput = {
+    assignee_id: 9,
+    assignee_type: ticketAssigneeType,
+  };
+  const assignedTicket: Promise<Ticket> =
+    client.tickets.assign(7, ticketAssignInput);
+  const clearedTicket: Promise<Ticket> =
+    client.tickets.assign(7, { assignee_id: null });
+  const ticketStatus: TicketStatus = "snoozed";
+  const ticketChangeStatusInput: TicketChangeStatusInput = {
+    state: ticketStatus,
+    snooze_until: 1800000000,
+    from: { type: "teammate", teammate_id: 5 },
+  };
+  const statusTicket: Promise<Ticket> =
+    client.tickets.changeStatus(7, ticketChangeStatusInput);
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -515,6 +561,18 @@ async function typeChecks(): Promise<void> {
   void convertedTicket;
   void ticketUpdateInput;
   void updatedTicket;
+  void ticketMessagesParams;
+  void ticketNotesPage;
+  void ticketNoteInput;
+  void ticketNoteAuthor;
+  void addedNote;
+  void ticketAssigneeType;
+  void ticketAssignInput;
+  void assignedTicket;
+  void clearedTicket;
+  void ticketStatus;
+  void ticketChangeStatusInput;
+  void statusTicket;
   void newsItem;
   void store;
   void storeInput;
@@ -667,6 +725,28 @@ async function typeChecks(): Promise<void> {
   void client.tickets.update(7, { fields: "bad" });
   // @ts-expect-error tickets.update requires attributes
   void client.tickets.update(7);
+  // @ts-expect-error tickets.messages requires a string or integer ticket id
+  void client.tickets.messages(true);
+  // @ts-expect-error tickets.messages per_page must be a number
+  void client.tickets.messages(7, { per_page: "50" });
+  // @ts-expect-error tickets.addNote requires attributes
+  void client.tickets.addNote(7);
+  // @ts-expect-error tickets.addNote body must be a string
+  void client.tickets.addNote(7, { body: 1, teammate_id: 5 });
+  // @ts-expect-error tickets.addNote message_type must be note
+  void client.tickets.addNote(7, { body: "Public?", teammate_id: 5, message_type: "reply" });
+  // @ts-expect-error tickets.assign requires attributes
+  void client.tickets.assign(7);
+  // @ts-expect-error tickets.assign assignee_id must be a number or null
+  void client.tickets.assign(7, { assignee_id: "5" });
+  // @ts-expect-error tickets.assign assignee_type is constrained
+  void client.tickets.assign(7, { assignee_id: 9, assignee_type: "contact" });
+  // @ts-expect-error tickets.changeStatus requires attributes
+  void client.tickets.changeStatus(7);
+  // @ts-expect-error tickets.changeStatus state is constrained
+  void client.tickets.changeStatus(7, { state: "pending" });
+  // @ts-expect-error tickets.changeStatus snooze_until must be a number
+  void client.tickets.changeStatus(7, { state: "snoozed", snooze_until: "1800000000" });
   // @ts-expect-error conversations.convertToTicket requires ticket_type_id
   void client.conversations.convertToTicket(42, {});
   // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id
