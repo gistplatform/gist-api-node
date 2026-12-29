@@ -207,6 +207,19 @@ export type {
   NewsItemsListParams,
 } from "./bindings/content.js";
 export type {
+  Idea,
+  IdeaChangeStatusInput,
+  IdeaCreateInput,
+  IdeaListParams,
+  Ideas,
+  IdeasResources,
+  IdeaStatus,
+  IdeaStatusNotification,
+  IdeaStatusPreview,
+  IdeaStatusPreviewInput,
+  IdeaUpdateInput,
+} from "./bindings/ideas.js";
+export type {
   ConversationConvertToTicketInput,
   SupportResources,
   Ticket,

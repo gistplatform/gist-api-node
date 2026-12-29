@@ -51,6 +51,17 @@ import {
   type GistClientOptions,
   type HelpCenter,
   type HelpCenterContentsListParams,
+  type Idea,
+  type IdeaChangeStatusInput,
+  type IdeaCreateInput,
+  type IdeaListParams,
+  type Ideas,
+  type IdeasResources,
+  type IdeaStatus,
+  type IdeaStatusNotification,
+  type IdeaStatusPreview,
+  type IdeaStatusPreviewInput,
+  type IdeaUpdateInput,
   type NewsItem,
   type NotesResource,
   type PeopleResources,
@@ -105,12 +116,14 @@ const client = new GistClient(options);
 const people: PeopleResources = client;
 const crm: CrmResources = client;
 const content: ContentResources = client;
+const ideasResources: IdeasResources = client;
 const support: SupportResources = client;
 const commerce: CommerceResources = client;
 const ecommerce: Ecommerce = client.ecommerce;
 void people;
 void crm;
 void content;
+void ideasResources;
 void support;
 void commerce;
 void ecommerce;
@@ -513,6 +526,68 @@ async function typeChecks(): Promise<void> {
     client.tickets.delete(11, ticketDeleteInput);
   const deletedTicketWithoutActor: Promise<Ticket> =
     client.tickets.delete(12);
+  const ideas: Ideas = client.ideas;
+  const ideaListParams: IdeaListParams = {
+    q: "export report",
+    status: "open",
+    page: 1,
+    per_page: 20,
+  };
+  const ideasPage: Promise<Page<Idea>> = client.ideas.list(ideaListParams);
+  const ideasDefaultPage: Promise<Page<Idea>> = client.ideas.list();
+  const idea: Promise<Idea> = client.ideas.find(42);
+  const ideaByString: Promise<Idea> = client.ideas.find("42");
+  const ideaCreateInput: IdeaCreateInput = {
+    title: "Export reports as CSV",
+    description: "Download the filtered report.",
+  };
+  const createdIdea: Promise<Idea> = client.ideas.create(ideaCreateInput);
+  const ideaUpdateInput: IdeaUpdateInput = {
+    title: "Export filtered reports as CSV",
+  };
+  const updatedIdea: Promise<Idea> =
+    client.ideas.update(42, ideaUpdateInput);
+  const clearedIdea: Promise<Idea> =
+    client.ideas.update(42, { description: null });
+  const ideaStatus: IdeaStatus = "in_progress";
+  const ideaPreviewInput: IdeaStatusPreviewInput = {
+    status: ideaStatus,
+    update_both: false,
+  };
+  const previewedIdea: Promise<IdeaStatusPreview> =
+    client.ideas.statusPreview(42, ideaPreviewInput);
+  const ideaChangeInput: IdeaChangeStatusInput = {
+    status: ideaStatus,
+    update_both: false,
+    review: "review-token-42",
+  };
+  const changedIdea: Promise<Idea> =
+    client.ideas.changeStatus(42, ideaChangeInput);
+  const ideaNotification: IdeaStatusNotification = "none";
+  const ideaResponse: Idea = {
+    id: 42,
+    title: "Export reports as CSV",
+    description: null,
+    status: "open",
+    created_at: "2026-12-01T09:00:00.000Z",
+    updated_at: "2026-12-01T09:00:00.000Z",
+  };
+  const ideaDescription: string | null = ideaResponse.description;
+  const ideaStatusValue: IdeaStatus = ideaResponse.status;
+  const ideaPreviewResponse: IdeaStatusPreview = {
+    topic_id: 42,
+    idea: "open",
+    next_idea: "in_progress",
+    post: "planned",
+    next_post: "planned",
+    state: "published",
+    live_title: "Export reports as CSV",
+    can_update_both: true,
+    notification: ideaNotification,
+    review: "review-token-42",
+    stops_release: false,
+    shared_release: false,
+  };
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -613,6 +688,27 @@ async function typeChecks(): Promise<void> {
   void ticketDeleteInput;
   void deletedTicket;
   void deletedTicketWithoutActor;
+  void ideas;
+  void ideaListParams;
+  void ideasPage;
+  void ideasDefaultPage;
+  void idea;
+  void ideaByString;
+  void ideaCreateInput;
+  void createdIdea;
+  void ideaUpdateInput;
+  void updatedIdea;
+  void clearedIdea;
+  void ideaStatus;
+  void ideaPreviewInput;
+  void previewedIdea;
+  void ideaChangeInput;
+  void changedIdea;
+  void ideaNotification;
+  void ideaResponse;
+  void ideaDescription;
+  void ideaStatusValue;
+  void ideaPreviewResponse;
   void newsItem;
   void store;
   void storeInput;
@@ -815,6 +911,38 @@ async function typeChecks(): Promise<void> {
   void client.tickets.share(7, "bad");
   // @ts-expect-error tickets.delete attributes must be an object
   void client.tickets.delete(7, "bad");
+  // @ts-expect-error ideas.find requires a string or integer id
+  void client.ideas.find(true);
+  // @ts-expect-error ideas.list status is constrained
+  void client.ideas.list({ status: "draft" });
+  // @ts-expect-error ideas.list page must be a number
+  void client.ideas.list({ page: "1" });
+  // @ts-expect-error ideas.create requires title
+  void client.ideas.create({ description: "Missing title" });
+  // @ts-expect-error ideas.create description must be a string or null
+  void client.ideas.create({ title: "Draft", description: 1 });
+  // @ts-expect-error ideas.create requires attributes
+  void client.ideas.create();
+  // @ts-expect-error ideas.update requires a string or integer id
+  void client.ideas.update(true, { title: "Changed" });
+  // @ts-expect-error ideas.update attributes must be an object
+  void client.ideas.update(42, "bad");
+  // @ts-expect-error ideas.update requires attributes
+  void client.ideas.update(42);
+  // @ts-expect-error ideas.statusPreview requires attributes
+  void client.ideas.statusPreview(42);
+  // @ts-expect-error ideas.statusPreview requires status
+  void client.ideas.statusPreview(42, { update_both: false });
+  // @ts-expect-error ideas.statusPreview status is constrained
+  void client.ideas.statusPreview(42, { status: "draft" });
+  // @ts-expect-error ideas.statusPreview update_both must be boolean
+  void client.ideas.statusPreview(42, { status: "planned", update_both: "false" });
+  // @ts-expect-error ideas.changeStatus requires attributes
+  void client.ideas.changeStatus(42);
+  // @ts-expect-error ideas.changeStatus requires review
+  void client.ideas.changeStatus(42, { status: "planned" });
+  // @ts-expect-error ideas.changeStatus review must be a string
+  void client.ideas.changeStatus(42, { status: "planned", review: 1 });
   // @ts-expect-error conversations.convertToTicket requires ticket_type_id
   void client.conversations.convertToTicket(42, {});
   // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id

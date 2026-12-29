@@ -1,6 +1,6 @@
 # @gistplatform/gist-api
 
-The official Node.js server client for the [Gist API](https://developers.getgist.com/): contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, notes, deals and pipelines, help center articles and collections, article redirects, tickets, news, file uploads and ecommerce.
+The official Node.js server client for the [Gist API](https://developers.getgist.com/): contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, notes, deals and pipelines, help center articles and collections, article redirects, ideas, tickets, news, file uploads and ecommerce.
 
 Node.js 22+ server client. It uses the built-in `node:http` and `node:https` modules, has zero runtime dependencies, ships strict TypeScript declarations, and provides both ESM `import` and CommonJS `require` entry points.
 
@@ -27,6 +27,7 @@ Node.js 22+ server client. It uses the built-in `node:http` and `node:https` mod
 - [Articles and collections](#articles-and-collections)
 - [Article redirects](#article-redirects)
 - [Help center contents](#help-center-contents)
+- [Ideas](#ideas)
 - [Tickets](#tickets)
 - [Assets](#assets)
 - [News](#news)
@@ -146,6 +147,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `tags` | Yes |
 | `teams`, `teammates` | Yes |
 | `ticketTypes`, `ticketStates`, `tickets` | Yes, with the `read_tickets` scope for reads and `write_tickets` for writes |
+| `ideas` | Yes, with `read_ideas` for list/find, `write_ideas` for create/update and `publish_feedback` for status preview/change |
 | `client.tokenInfo` | Yes, with any valid token |
 | Everything else: `contacts.batchStatus`, `contacts.companies`, `contacts.addCompany`, `contacts.removeCompany`, `events.track`, subscription types, segments, forms, campaigns, companies, company properties, contact notes, company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items and ecommerce | No: API key only |
 
@@ -660,6 +662,61 @@ await client.helpCenter.updateContents({ remove: ["collection_57"] });
 
 `collections.contents` and `helpCenter.contents` accept `language`, `page` and `per_page` (default 50, maximum 60) and return a `Page` of ordered items with a 1-based `position`: article items have `type` `"article"`, `id`, `title`, `language` and `status`, while collection items have `type` `"collection"`, `id` and `name`. `nextPage()` and `autoPagingIter()` follow the server page link with `language` preserved. `collections.updateContents` and `helpCenter.updateContents` send only a JSON object with exactly one of `order`, `move` or `remove` and an optional `position` only with `move`; entries are `"article_N"`/`"collection_N"` strings or `{ type, id }` objects, and home accepts collections only. Both expect the `success` marker and return the whole `{ success: true }` body. Validation failures return HTTP 422 with a flat `message` and raise `UnprocessableEntityError`. Contents are workspace API key only: read-only keys may read but updates return 403 `PermissionError`, and OAuth tokens return 401. Updates never retry after a lost response; invalid collection IDs and non-object attributes fail locally before any request.
 
+## Ideas
+
+```js
+import { createInterface } from "node:readline/promises";
+
+// List visible ideas with optional q/status filters and paging (default per_page 50, max 60)
+const ideas = await client.ideas.list({
+  q: "export report",
+  status: "open",
+  page: 1,
+  per_page: 20,
+});
+for (const idea of ideas) {
+  console.log(idea.title);
+}
+ideas.pages;
+await ideas.nextPage();
+
+// Find, create and update ideas (flat title/description only)
+await client.ideas.find(42);
+await client.ideas.create({
+  title: "Export reports as CSV",
+  description: "Download the filtered report.",
+});
+await client.ideas.update(42, {
+  title: "Export filtered reports as CSV",
+  description: null, // explicit null clears; omit description to keep it
+});
+
+// Preview a status change first. Preview returns review without writing and takes no post version.
+const preview = await client.ideas.statusPreview(42, {
+  status: "in_progress",
+  update_both: false,
+});
+const { review, ...proposed } = preview;
+console.log(proposed);
+
+// Have the caller review the proposed changes before applying them.
+const prompt = createInterface({ input: process.stdin, output: process.stdout });
+try {
+  const answer = await prompt.question("Apply this status change? [y/N] ");
+  if (answer.trim().toLowerCase() === "y") {
+    await client.ideas.changeStatus(42, {
+      status: "in_progress",
+      update_both: false,
+      review,
+    });
+  }
+} finally {
+  prompt.close();
+}
+```
+
+`ideas.list` and `ideas.find` require the `read_ideas` OAuth scope or a workspace API key (read-only keys can read). `ideas.create` and `ideas.update` require `write_ideas` or a full workspace API key; `ideas.statusPreview` and `ideas.changeStatus` require `publish_feedback` or a full workspace API key (read-only keys receive `403 PermissionError`). `ideas.list` returns a `Page` of visible ideas with `total_count` and `pages`; filters are `q` and `status` and page links retain them. `title` is required to create and trimmed by the server; explicit `description: null` clears the description on update while omission keeps it. Status calls use the idea id throughout, never a post id or post `version`: preview returns `review` without changing data, and `changeStatus` requires repeating `status`, the optional `update_both` boolean (explicit `false` preserved) and the caller-approved `review`. A stale review raises a plain `ApiError` with status 409; preview again and ask the caller before submitting a fresh change (the client never refreshes or resubmits it). `update_both: true` needs a linked published post with sync disabled. Writes are never retried after an uncertain delivery, read timeout, reset or 5xx. Invalid idea IDs and non-object attributes fail locally before any request.
+
 ## Tickets
 
 ```js
@@ -1089,7 +1146,7 @@ The package ships strict TypeScript declarations and dual ESM/CommonJS builds:
 - `import { GistClient } from "@gistplatform/gist-api"` loads the ESM build with its `.d.ts`.
 - `require("@gistplatform/gist-api")` loads the CommonJS build with its `.d.ts`.
 - Both entry points expose the same named runtime exports: `GistClient`, `Page`, `GistError`, `ConnectionError`, `ApiError`, `BadRequestError`, `AuthenticationError`, `PermissionError`, `NotFoundError`, `UnprocessableEntityError`, `RateLimitError`, `ServerError` and `DEFAULT_BASE_URL`.
-- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationConvertToTicketInput`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Ticket`, `TicketActorFrom`, `TicketAddNoteInput`, `TicketAssigneeType`, `TicketAssignInput`, `TicketChangeStatusInput`, `TicketContactIdentifier`, `TicketCreateInput`, `TicketDeleteInput`, `TicketFilterQuery`, `TicketLinkInput`, `TicketMessage`, `TicketMessageAuthor`, `TicketMessageFrom`, `TicketMessageInput`, `TicketMessagesParams`, `TicketShareInput`, `TicketStatus`, `TicketType`, `TicketState`, `TicketsListParams`, `TicketsSearchParams`, `TicketUnlinkInput`, `TicketUpdateInput`, `TicketWriteFields`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
+- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationConvertToTicketInput`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Idea`, `IdeaCreateInput`, `IdeaUpdateInput`, `IdeaStatus`, `IdeaStatusPreview`, `IdeaStatusPreviewInput`, `IdeaChangeStatusInput`, `IdeaListParams`, `Ideas`, `Ticket`, `TicketActorFrom`, `TicketAddNoteInput`, `TicketAssigneeType`, `TicketAssignInput`, `TicketChangeStatusInput`, `TicketContactIdentifier`, `TicketCreateInput`, `TicketDeleteInput`, `TicketFilterQuery`, `TicketLinkInput`, `TicketMessage`, `TicketMessageAuthor`, `TicketMessageFrom`, `TicketMessageInput`, `TicketMessagesParams`, `TicketShareInput`, `TicketStatus`, `TicketType`, `TicketState`, `TicketsListParams`, `TicketsSearchParams`, `TicketUnlinkInput`, `TicketUpdateInput`, `TicketWriteFields`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
 
 ```ts
 import {
@@ -1133,7 +1190,7 @@ npm pack --dry-run --ignore-scripts
 
 `npm run verify` runs strict TypeScript typechecking, builds ESM and CommonJS output, runs the offline parity check, and verifies packed consumers. The consumer verifier packs a tarball with lifecycle scripts disabled, checks the published file allowlist and package metadata, installs it offline twice with scripts disabled in isolated ESM and CommonJS consumer projects, runs their runtime fixtures and strict TypeScript fixtures, and confirms the package has no runtime dependencies and that both module formats expose the same named API with correct error class identity within each format.
 
-`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (156 operations and 494 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
+`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (162 operations and 506 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
 
 The live smoke script (`npm run smoke`) is a manual check only and is never run by tests or CI. It writes live data across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records the API cannot delete), so run it only against an authorized test workspace:
 
