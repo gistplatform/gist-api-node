@@ -19,6 +19,10 @@ import {
   type CampaignSubscribeInput,
   type CampaignUnsubscribeInput,
   type Collection,
+  type CollectionContentEntry,
+  type CollectionContentItem,
+  type CollectionContentsUpdateRequest,
+  type CollectionContentsUpdateResult,
   type CommerceResources,
   type Company,
   type CompanyCreateInput,
@@ -44,6 +48,8 @@ import {
   type Event,
   type EventTrackInput,
   type GistClientOptions,
+  type HelpCenter,
+  type HelpCenterContentsListParams,
   type NewsItem,
   type NotesResource,
   type PeopleResources,
@@ -214,6 +220,41 @@ async function typeChecks(): Promise<void> {
   const collection: Promise<Collection> = client.collections.find(
     "getting-started",
   );
+  const helpCenter: HelpCenter = client.helpCenter;
+  const collectionContents: Promise<Page<CollectionContentItem>> =
+    client.collections.contents(42, { language: "en", page: 1, per_page: 10 });
+  const collectionContentsByString: Promise<Page<CollectionContentItem>> =
+    client.collections.contents("42");
+  const contentEntry: CollectionContentEntry = {
+    type: "collection",
+    id: 8,
+  };
+  const contentsOrder: CollectionContentsUpdateRequest = {
+    order: ["article_7", "collection_8"],
+  };
+  const contentsMove: CollectionContentsUpdateRequest = {
+    move: ["article_7", contentEntry],
+    position: 1,
+  };
+  const collectionContentsUpdated: Promise<CollectionContentsUpdateResult> =
+    client.collections.updateContents(42, contentsOrder);
+  const collectionContentsMoved: Promise<CollectionContentsUpdateResult> =
+    client.collections.updateContents("42", contentsMove);
+  const homeParams: HelpCenterContentsListParams = {
+    language: "en",
+    page: 1,
+    per_page: 20,
+  };
+  const homeContents: Promise<Page<CollectionContentItem>> =
+    client.helpCenter.contents(homeParams);
+  const homeContentsEmpty: Promise<Page<CollectionContentItem>> =
+    client.helpCenter.contents();
+  const homeContentsUpdated: Promise<CollectionContentsUpdateResult> =
+    client.helpCenter.updateContents({
+      order: ["collection_42", "collection_57"],
+    });
+  const homeContentsRemoved: Promise<CollectionContentsUpdateResult> =
+    client.helpCenter.updateContents({ remove: ["collection_57"] });
   const articleRedirects: ArticleRedirects = client.articleRedirects;
   const articleRedirectsPage: Promise<Page<ArticleRedirect>> =
     client.articleRedirects.list({
@@ -283,6 +324,19 @@ async function typeChecks(): Promise<void> {
   void article;
   void articleInput;
   void collection;
+  void helpCenter;
+  void collectionContents;
+  void collectionContentsByString;
+  void contentEntry;
+  void contentsOrder;
+  void contentsMove;
+  void collectionContentsUpdated;
+  void collectionContentsMoved;
+  void homeParams;
+  void homeContents;
+  void homeContentsEmpty;
+  void homeContentsUpdated;
+  void homeContentsRemoved;
   void articleRedirects;
   void articleRedirectsPage;
   void articleRedirect;
@@ -408,6 +462,10 @@ async function typeChecks(): Promise<void> {
 
   // @ts-expect-error articleRedirects.update requires target_type
   void client.articleRedirects.update(8, { from_url: "/article/42-new" });
+  // @ts-expect-error collections.contents language must be a string
+  void client.collections.contents(42, { language: 1 });
+  // @ts-expect-error helpCenter.updateContents requires an attributes object
+  void client.helpCenter.updateContents("bad");
   // @ts-expect-error company create requires external_id or domain
   const missingCompanyKey: CompanyCreateInput = { name: "Acme" };
   // @ts-expect-error deal list status is constrained
@@ -449,6 +507,18 @@ function checkWireFields(client: GistClient, order: EcommerceOrder, article: Art
     secondary_ids: article.secondary_ids,
   });
   void client.collections.update(1, { parent_collection_id: 2 });
+  const item: CollectionContentItem = {
+    type: "article",
+    id: 7,
+    title: "Reset",
+    language: "en",
+    status: "published",
+    position: 1,
+  };
+  const itemPosition: number = item.position;
+  const itemType: "article" | "collection" = item.type;
+  void itemPosition;
+  void itemType;
   // @ts-expect-error A single contact lookup belongs on findBy.
   void client.contacts.list({ email: "test@example.com" });
 }

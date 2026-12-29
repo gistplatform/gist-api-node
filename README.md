@@ -25,6 +25,8 @@ Node.js 22+ server client. It uses the built-in `node:http` and `node:https` mod
 - [Pipelines and stages](#pipelines-and-stages)
 - [Deals](#deals)
 - [Articles and collections](#articles-and-collections)
+- [Article redirects](#article-redirects)
+- [Help center contents](#help-center-contents)
 - [Assets](#assets)
 - [News](#news)
 - [Ecommerce](#ecommerce)
@@ -143,7 +145,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `tags` | Yes |
 | `teams`, `teammates` | Yes |
 | `client.tokenInfo` | Yes, with any valid token |
-| Everything else: `contacts.batchStatus`, `contacts.companies`, `contacts.addCompany`, `contacts.removeCompany`, `events.track`, subscription types, segments, forms, campaigns, companies, company properties, contact notes, company notes, pipelines, stages, deals, articles, collections, assets, news centers, news items and ecommerce | No: API key only |
+| Everything else: `contacts.batchStatus`, `contacts.companies`, `contacts.addCompany`, `contacts.removeCompany`, `events.track`, subscription types, segments, forms, campaigns, companies, company properties, contact notes, company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items and ecommerce | No: API key only |
 
 The credential selects the workspace. If you use OAuth, your application handles authorization and token refresh. The SDK sends the access token you provide.
 
@@ -624,6 +626,38 @@ await client.articleRedirects.delete(8); // returns the whole { id, deleted } bo
 
 `articleRedirects.list` accepts `locale`, `q`, `page` and `per_page` (default 25, maximum 100) and returns a `Page`; `nextPage()` and `autoPagingIter()` follow the server's page link with its locale and literal search filter preserved. `find`, `create` and `update` unwrap the `redirect` envelope, and `delete` sends a bodyless `DELETE`, expects the `deleted` marker and returns the whole `{ id, deleted }` response. `create` requires `from_url`, `locale`, `target_type` and `target_id` for article or collection destinations; `update` changes only the destination (`target_type`, plus optional `target_id`/`anchor`). `anchor` applies to article destinations only and `#` is optional. Article redirects require a workspace API key: read-only keys may list and find, writes with a read-only key return 403 `PermissionError`, and OAuth tokens return 401. Writes never retry after a lost response; invalid IDs and non-object attributes fail locally before any request.
 
+## Help center contents
+
+```js
+// Read the ordered items in a collection
+const contents = await client.collections.contents(42, {
+  language: "en",
+  page: 1,
+  per_page: 25,
+});
+for (const item of contents) {
+  console.log(item.type, item.id, item.position);
+}
+
+// Reorder, move or remove items; only move takes a 1-based position
+await client.collections.updateContents(42, {
+  order: ["article_7", "collection_8"],
+});
+await client.collections.updateContents(42, {
+  move: ["article_7", { type: "collection", id: 8 }],
+  position: 1,
+});
+
+// Read and update Help Center home collections
+const home = await client.helpCenter.contents({ language: "en" });
+await client.helpCenter.updateContents({
+  order: ["collection_42", "collection_57"],
+});
+await client.helpCenter.updateContents({ remove: ["collection_57"] });
+```
+
+`collections.contents` and `helpCenter.contents` accept `language`, `page` and `per_page` (default 50, maximum 60) and return a `Page` of ordered items with a 1-based `position`: article items have `type` `"article"`, `id`, `title`, `language` and `status`, while collection items have `type` `"collection"`, `id` and `name`. `nextPage()` and `autoPagingIter()` follow the server page link with `language` preserved. `collections.updateContents` and `helpCenter.updateContents` send only a JSON object with exactly one of `order`, `move` or `remove` and an optional `position` only with `move`; entries are `"article_N"`/`"collection_N"` strings or `{ type, id }` objects, and home accepts collections only. Both expect the `success` marker and return the whole `{ success: true }` body. Validation failures return HTTP 422 with a flat `message` and raise `UnprocessableEntityError`. Contents are workspace API key only: read-only keys may read but updates return 403 `PermissionError`, and OAuth tokens return 401. Updates never retry after a lost response; invalid collection IDs and non-object attributes fail locally before any request.
+
 ## Assets
 
 ```js
@@ -827,7 +861,7 @@ All SDK errors inherit from `GistError`, which extends the native `Error`. Local
 | `RateLimitError` | 429 | Adds `limit` (base-10 integer or `null`) from `x-ratelimit-limit` and `resetAt` (`Date` or `null`) from `x-ratelimit-reset` epoch seconds. |
 | `ServerError` | any 5xx | |
 
-Some API failures arrive as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record, list key or marker and does not find it, the client raises `UnprocessableEntityError` whose message is extracted from the body, or `The API returned errors with HTTP <status>` when no usable text exists. Presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`contacts.batchStatus`, `subscriptionTypes.subscribe`, `subscriptionTypes.unsubscribe`, `forms.subscribe`, `campaigns.subscribe`, `campaigns.unsubscribe`) return such bodies unchanged. Whole-body marker operations (`client.tokenInfo` expects `workspace_id`, `contacts.batchCreate` expects `batch_id`, `articleRedirects.delete` expects `deleted`, and deletes of articles, collections and news items expect `message`) raise `UnprocessableEntityError` in the same way.
+Some API failures arrive as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record, list key or marker and does not find it, the client raises `UnprocessableEntityError` whose message is extracted from the body, or `The API returned errors with HTTP <status>` when no usable text exists. Presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`contacts.batchStatus`, `subscriptionTypes.subscribe`, `subscriptionTypes.unsubscribe`, `forms.subscribe`, `campaigns.subscribe`, `campaigns.unsubscribe`) return such bodies unchanged. Whole-body marker operations (`client.tokenInfo` expects `workspace_id`, `contacts.batchCreate` expects `batch_id`, `collections.updateContents` and `helpCenter.updateContents` expect `success`, `articleRedirects.delete` expects `deleted`, and deletes of articles, collections and news items expect `message`) raise `UnprocessableEntityError` in the same way.
 
 Error messages use the first structured `errors` object's `code` and non-empty `message`, then the first usable string when there are no object entries, then top-level `message`, top-level `error`, and finally `HTTP <status>` (or `The API returned errors with HTTP <status>` for 2xx error bodies). `headers` keys are lowercase. Non-JSON error bodies preserve the raw `body` and fallback status message. Invalid UTF-8 is scrubbed with replacement. An empty 2xx response returns `null` before list wrapping (a list method returns an empty page); invalid nonempty JSON in a 2xx response raises plain `ApiError` with message `Invalid JSON in response (HTTP <status>)` and is not retried. Non-object 2xx JSON is returned unchanged or wraps as an empty page, never causing field access errors.
 
@@ -885,7 +919,7 @@ The package ships strict TypeScript declarations and dual ESM/CommonJS builds:
 - `import { GistClient } from "@gistplatform/gist-api"` loads the ESM build with its `.d.ts`.
 - `require("@gistplatform/gist-api")` loads the CommonJS build with its `.d.ts`.
 - Both entry points expose the same named runtime exports: `GistClient`, `Page`, `GistError`, `ConnectionError`, `ApiError`, `BadRequestError`, `AuthenticationError`, `PermissionError`, `NotFoundError`, `UnprocessableEntityError`, `RateLimitError`, `ServerError` and `DEFAULT_BASE_URL`.
-- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `ArticleRedirect`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
+- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
 
 ```ts
 import {
@@ -929,7 +963,7 @@ npm pack --dry-run --ignore-scripts
 
 `npm run verify` runs strict TypeScript typechecking, builds ESM and CommonJS output, runs the offline parity check, and verifies packed consumers. The consumer verifier packs a tarball with lifecycle scripts disabled, checks the published file allowlist and package metadata, installs it offline twice with scripts disabled in isolated ESM and CommonJS consumer projects, runs their runtime fixtures and strict TypeScript fixtures, and confirms the package has no runtime dependencies and that both module formats expose the same named API with correct error class identity within each format.
 
-`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (135 operations and 452 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
+`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (139 operations and 460 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
 
 The live smoke script (`npm run smoke`) is a manual check only and is never run by tests or CI. It writes live data across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records the API cannot delete), so run it only against an authorized test workspace:
 

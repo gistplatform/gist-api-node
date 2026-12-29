@@ -191,6 +191,63 @@ export interface CollectionDeleteResult {
   [key: string]: unknown;
 }
 
+export type CollectionContentItemType = "article" | "collection";
+
+export interface CollectionContentArticleItem {
+  type: "article";
+  id: number;
+  title: string;
+  language: string;
+  status: ArticleTranslationStatus;
+  position: number;
+  [key: string]: unknown;
+}
+
+export interface CollectionContentCollectionItem {
+  type: "collection";
+  id: number;
+  name: string;
+  position: number;
+  [key: string]: unknown;
+}
+
+export type CollectionContentItem =
+  | CollectionContentArticleItem
+  | CollectionContentCollectionItem;
+
+export interface CollectionContentsListParams {
+  language?: string;
+  page?: number;
+  per_page?: number;
+}
+
+export interface CollectionContentEntryObject {
+  type: CollectionContentItemType;
+  id: number;
+  [key: string]: unknown;
+}
+
+export type CollectionContentEntry = string | CollectionContentEntryObject;
+
+export interface CollectionContentsUpdateRequest {
+  order?: CollectionContentEntry[];
+  move?: CollectionContentEntry[];
+  remove?: CollectionContentEntry[];
+  position?: number;
+  [key: string]: unknown;
+}
+
+export interface CollectionContentsUpdateResult {
+  success: boolean;
+  [key: string]: unknown;
+}
+
+export type HelpCenterContentsListParams = CollectionContentsListParams;
+
+export type HelpCenterContentsUpdateRequest = CollectionContentsUpdateRequest;
+
+export type HelpCenterContentsUpdateResult = CollectionContentsUpdateResult;
+
 export type ArticleRedirectTargetType = "article" | "collection" | "help_center";
 
 export type ArticleRedirectStatus =
@@ -426,6 +483,23 @@ export interface Collections {
   create(attrs: CollectionCreateRequest): Promise<Collection>;
   update(id: string | number, attrs: CollectionUpdateRequest): Promise<Collection>;
   delete(id: string | number): Promise<CollectionDeleteResult>;
+  contents(
+    collectionId: string | number,
+    params?: CollectionContentsListParams,
+  ): Promise<Page<CollectionContentItem>>;
+  updateContents(
+    collectionId: string | number,
+    attrs: CollectionContentsUpdateRequest,
+  ): Promise<CollectionContentsUpdateResult>;
+}
+
+export interface HelpCenter {
+  contents(
+    params?: HelpCenterContentsListParams,
+  ): Promise<Page<CollectionContentItem>>;
+  updateContents(
+    attrs: HelpCenterContentsUpdateRequest,
+  ): Promise<HelpCenterContentsUpdateResult>;
 }
 
 export interface ArticleRedirects {
@@ -469,6 +543,7 @@ export interface NewsItems {
 export interface ContentResources {
   readonly articles: Articles;
   readonly collections: Collections;
+  readonly helpCenter: HelpCenter;
   readonly articleRedirects: ArticleRedirects;
   readonly assets: Assets;
   readonly newsCenters: NewsCenters;
@@ -518,6 +593,14 @@ async function listPage<T>(
     expect: recordsKey,
   });
   return new Page<T>(transport, response, recordsKey);
+}
+
+function collectionContentsPath(collectionId: unknown): string {
+  return path(
+    "collections",
+    requireId(collectionId, "collection_id"),
+    "contents",
+  );
 }
 
 function newsItemsPath(newsCenterId: unknown): string {
@@ -727,6 +810,41 @@ export function createContentResources(transport: Transport): ContentResources {
         path("collections", requireId(id)),
       );
     },
+    async contents(collectionId, params) {
+      return await listPage<CollectionContentItem>(
+        transport,
+        collectionContentsPath(collectionId),
+        "items",
+        params,
+      );
+    },
+    async updateContents(collectionId, attrs) {
+      return (await transport.request(
+        "PATCH",
+        collectionContentsPath(collectionId),
+        {
+          body: mergeAttributes(attrs),
+          expect: "success",
+        },
+      )) as CollectionContentsUpdateResult;
+    },
+  };
+
+  const helpCenter: HelpCenter = {
+    async contents(params) {
+      return await listPage<CollectionContentItem>(
+        transport,
+        "/help_center/contents",
+        "items",
+        params,
+      );
+    },
+    async updateContents(attrs) {
+      return (await transport.request("PATCH", "/help_center/contents", {
+        body: mergeAttributes(attrs),
+        expect: "success",
+      })) as HelpCenterContentsUpdateResult;
+    },
   };
 
   const articleRedirects: ArticleRedirects = {
@@ -851,5 +969,13 @@ export function createContentResources(transport: Transport): ContentResources {
     },
   };
 
-  return { articles, collections, articleRedirects, assets, newsCenters, newsItems };
+  return {
+    articles,
+    collections,
+    helpCenter,
+    articleRedirects,
+    assets,
+    newsCenters,
+    newsItems,
+  };
 }
