@@ -990,7 +990,8 @@ const publishPreview = await client.posts.preview(7, {
   status: "planned",
 });
 console.log(
-  publishPreview.review,
+  publishPreview.names,
+  publishPreview.image_alts,
   publishPreview.post.draft,
   publishPreview.audience,
   publishPreview.links,
@@ -1015,7 +1016,8 @@ try {
     update_both: false,
   });
   console.log(
-    statusPreviewResult.review,
+    statusPreviewResult.notification,
+    statusPreviewResult.next_idea,
     statusPreviewResult.next_post,
     statusPreviewResult.stops_release,
   );
