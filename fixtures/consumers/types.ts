@@ -58,6 +58,7 @@ import {
   type SupportResources,
   type Tag,
   type Ticket,
+  type TicketFilterQuery,
   type TicketKind,
   type TicketOrder,
   type TicketSort,
@@ -69,6 +70,7 @@ import {
   type TicketTypesListParams,
   type Tickets,
   type TicketsListParams,
+  type TicketsSearchParams,
   type TokenInfoResult,
 } from "@gistplatform/gist-api";
 
@@ -348,6 +350,27 @@ async function typeChecks(): Promise<void> {
     client.tickets.list({ kind: "customer" });
   const ticket: Promise<Ticket> = client.tickets.find(7);
   const ticketByString: Promise<Ticket> = client.tickets.find("7");
+  const ticketFilter: TicketFilterQuery = [
+    {
+      criteria: [
+        { key: "kind", operator: "=", value: "internal" },
+        { key: "ticket_state_id", operator: "IN", value: [3, 5] },
+      ],
+    },
+  ];
+  const ticketsSearchParams: TicketsSearchParams = {
+    page: 2,
+    per_page: 10,
+    sort: ticketSort,
+    order: ticketOrder,
+    starting_after: "cursor.bound",
+    created_since: 1735000000,
+    updated_since: 1735000100,
+  };
+  const ticketSearchPage: Promise<Page<Ticket>> =
+    client.tickets.search(ticketFilter, ticketsSearchParams);
+  const ticketSearchDefaultPage: Promise<Page<Ticket>> =
+    client.tickets.search();
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -410,6 +433,10 @@ async function typeChecks(): Promise<void> {
   void ticketsEmptyPage;
   void ticket;
   void ticketByString;
+  void ticketFilter;
+  void ticketsSearchParams;
+  void ticketSearchPage;
+  void ticketSearchDefaultPage;
   void newsItem;
   void store;
   void storeInput;
@@ -540,6 +567,12 @@ async function typeChecks(): Promise<void> {
   void client.tickets.list({ order: "up" });
   // @ts-expect-error tickets.find requires a string or integer id
   void client.tickets.find(true);
+  // @ts-expect-error tickets.search filter_query must be an array of criteria blocks
+  void client.tickets.search("bad");
+  // @ts-expect-error tickets.search query options do not take kind
+  void client.tickets.search([], { kind: "internal" });
+  // @ts-expect-error tickets.search created_since must be a number
+  void client.tickets.search([], { created_since: "1735000000" });
   // @ts-expect-error company create requires external_id or domain
   const missingCompanyKey: CompanyCreateInput = { name: "Acme" };
   // @ts-expect-error deal list status is constrained

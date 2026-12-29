@@ -133,7 +133,7 @@ test("CORE-021 client exposes remaining resource readers with expected methods",
     newsItems: ["create", "delete", "find", "list", "update"],
     ticketTypes: ["find", "list"],
     ticketStates: ["list"],
-    tickets: ["find", "list"],
+    tickets: ["find", "list", "search"],
   };
   for (const [name, methods] of Object.entries(expectedMethods)) {
     const resource = client[name];

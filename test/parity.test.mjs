@@ -52,14 +52,14 @@ function makeContractMarkdown(operations, cases) {
   ].join('\n');
 }
 
-test('standalone inventory has 144 operations and 470 cases', () => {
+test('standalone inventory has 145 operations and 472 cases', () => {
   const inventory = loadInventory();
 
-  assert.equal(OPERATION_COUNT, 144);
-  assert.equal(inventory.operations.length, 144);
-  assert.equal(new Set(inventory.operations).size, 144);
+  assert.equal(OPERATION_COUNT, 145);
+  assert.equal(inventory.operations.length, 145);
+  assert.equal(new Set(inventory.operations).size, 145);
   assert.equal(inventory.operations[0], 'client.token_info');
-  assert.equal(inventory.operations.at(-1), 'tickets.find');
+  assert.equal(inventory.operations.at(-1), 'tickets.search');
   assert.ok(inventory.operations.includes('contacts.find_by'));
   assert.ok(inventory.operations.includes('ecommerce.stores.list'));
   for (const operation of [
@@ -77,16 +77,17 @@ test('standalone inventory has 144 operations and 470 cases', () => {
     'ticket_states.list',
     'tickets.list',
     'tickets.find',
+    'tickets.search',
   ]) {
     assert.ok(inventory.operations.includes(operation));
   }
 
-  assert.equal(inventory.cases.length, 470);
-  assert.equal(new Set(inventory.cases).size, 470);
+  assert.equal(inventory.cases.length, 472);
+  assert.equal(new Set(inventory.cases).size, 472);
   assert.deepEqual(
     [...inventory.cases],
     Array.from({ length: 132 }, (_, index) => `CORE-${String(index + 1).padStart(3, '0')}`).concat(
-      Array.from({ length: 338 }, (_, index) => `RES-${String(index + 1).padStart(3, '0')}`),
+      Array.from({ length: 340 }, (_, index) => `RES-${String(index + 1).padStart(3, '0')}`),
     ),
   );
   assert.deepEqual([...inventory.cases], [...EXPECTED_CASES]);
@@ -108,8 +109,8 @@ test('inventory loading rejects malformed and incomplete files', () => {
 
     assert.throws(() => loadInventory(incomplete), (error) => {
       assert.ok(error instanceof ParityError);
-      assert.match(error.message, /invalid .*expected 144 operations, found 1/);
-      assert.match(error.message, /expected 470 cases, found 0/);
+      assert.match(error.message, /invalid .*expected 145 operations, found 1/);
+      assert.match(error.message, /expected 472 cases, found 0/);
       return true;
     });
 
@@ -129,15 +130,15 @@ test('inventory loading rejects malformed and incomplete files', () => {
       stale,
       JSON.stringify({
         operations: loadInventory().operations,
-        cases: [...EXPECTED_CASES.slice(0, -1), 'RES-339'],
+        cases: [...EXPECTED_CASES.slice(0, -1), 'RES-341'],
       }),
     );
     assert.throws(
       () => loadInventory(stale),
       (error) => {
         assert.ok(error instanceof ParityError);
-        assert.match(error.message, /missing cases: RES-338/);
-        assert.match(error.message, /unexpected cases: RES-339/);
+        assert.match(error.message, /missing cases: RES-340/);
+        assert.match(error.message, /unexpected cases: RES-341/);
         return true;
       },
     );
@@ -343,7 +344,7 @@ test('discovery walks public methods on prototypes and nested namespaces', () =>
     Object.keys(discovered).sort(),
     [...inventory.operations].sort(),
   );
-  assert.equal(Object.keys(discovered).length, 144);
+  assert.equal(Object.keys(discovered).length, 145);
   assert.match(discovered['client.token_info'], /^FakeClient\.prototype\.tokenInfo$/);
   assert.ok(discovered['contacts.find_by']);
   assert.ok(discovered['ecommerce.stores.list']);
@@ -752,9 +753,11 @@ test('formatReport prints operation and case mappings with a summary', () => {
   assert.match(report, /RES-320 \| test=/);
   assert.match(report, /RES-328 \| test=/);
   assert.match(report, /RES-338 \| test=/);
+  assert.match(report, /RES-339 \| test=/);
+  assert.match(report, /RES-340 \| test=/);
   assert.match(
     report,
-    /SUMMARY: operations=144\/144; cases=470\/470; collected_tests=144/,
+    /SUMMARY: operations=145\/145; cases=472\/472; collected_tests=145/,
   );
   assert.match(report, /PARITY OK$/);
 });
@@ -956,7 +959,7 @@ test('CLI runs self-referenced synthetic package against explicit sorted tests',
     assert.match(result.stdout, /ecommerce\.stores\.list \| node=ecommerce\.stores\.list \| ref=/);
     assert.match(
       result.stdout,
-      /SUMMARY: operations=144\/144; cases=470\/470; collected_tests=144\nPARITY OK\n?$/,
+      /SUMMARY: operations=145\/145; cases=472\/472; collected_tests=145\nPARITY OK\n?$/,
     );
 
     writeFileSync(
@@ -1009,6 +1012,19 @@ test('CLI reports missing and unexpected public methods from the built package',
   );
   withCliFixture(
     inventory,
+    {
+      packageOperations: inventory.operations.filter(
+        (operation) => operation !== 'tickets.search',
+      ),
+    },
+    (dir) => {
+      const result = runCli(dir);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /^PARITY FAILED: missing operations: tickets\.search/m);
+    },
+  );
+  withCliFixture(
+    inventory,
     { extraClientMethods: ['getToken'] },
     (dir) => {
       const result = runCli(dir);
@@ -1035,7 +1051,7 @@ test('CLI fails on skipped, missing, duplicate and unexpected executed coverage'
       const result = runCli(dir);
       assert.equal(result.status, 1);
       assert.match(result.stderr, /^PARITY FAILED: /);
-      assert.match(result.stderr, /uncovered case: RES-338/);
+      assert.match(result.stderr, /uncovered case: RES-340/);
     },
   );
 
@@ -1118,6 +1134,7 @@ test('operation names map to lower camel case Node paths', () => {
     ['ticket_states.list', 'ticketStates.list'],
     ['tickets.list', 'tickets.list'],
     ['tickets.find', 'tickets.find'],
+    ['tickets.search', 'tickets.search'],
     ['ecommerce.stores.list', 'ecommerce.stores.list'],
     ['ecommerce.variants.find', 'ecommerce.variants.find'],
   ]);

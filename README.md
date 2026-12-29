@@ -134,7 +134,7 @@ Request details:
 
 This is a server-side SDK. Keep `accessToken` in server configuration or a secret manager and read it inside the server process, for example from `process.env.GIST_API_KEY`. Never embed the token in browser or client-side JavaScript, logs, error reports or diagnostics, and never send it in a URL. Use a read-only API key for read-only workloads and a full API key for writes; isolate credentials and client instances per workspace or workload.
 
-Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). API keys work on every endpoint. Read-only API keys allow GET requests and `POST /conversations/search`; every other POST, PATCH or DELETE returns HTTP 403 `PermissionError`.
+Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). Read-only API keys allow GET requests and the POST searches the server allowlists, including `POST /conversations/search` and `POST /tickets/search`; other POST, PATCH or DELETE requests return HTTP 403 `PermissionError`.
 
 OAuth access tokens work only on the resources an app's scopes cover; elsewhere the API returns HTTP 401 `AuthenticationError`.
 
@@ -698,9 +698,35 @@ await client.tickets.list({
   per_page: 50,
   starting_after: first.pages.starting_after,
 });
+
+// Search tickets: criteria blocks go in the JSON body; paging and Unix-second
+// time filters go in the query string
+const results = await client.tickets.search(
+  [
+    {
+      criteria: [
+        { key: "kind", operator: "=", value: "internal" },
+        { key: "title", operator: "~", value: "refund" },
+      ],
+    },
+  ],
+  {
+    page: 1,
+    per_page: 50,
+    order_by: "updated_at",
+    order: "asc",
+    created_since: 1_735_000_000,
+    updated_since: 1_735_000_100,
+  },
+);
+for await (const ticket of results.autoPagingIter()) {
+  console.log(ticket.id);
+}
 ```
 
-`ticketTypes.list`, `ticketTypes.find`, `ticketStates.list`, `tickets.list` and `tickets.find` require the `read_tickets` OAuth scope or a workspace API key (read-only keys can read). `ticketTypes` and `ticketStates` are single-page lists with empty `pages` metadata and no next link. `tickets.list` returns a `Page`; an empty result comes back as `{"tickets": {}}` and returns zero records with empty pages metadata. `per_page` defaults to 50 and is capped at 150; `sort` or `order_by` accepts `updated_at` or `created_at`, and `order` accepts `asc` or `desc`. Cursor pages return `pages.starting_after` and `pages.next`; `nextPage()` and `autoPagingIter()` follow `pages.next` with its filters and opaque cursor intact (including ascending `updated_at` cursors with a `.bound` suffix) and stop on an empty `tickets` object. A missing, foreign or unavailable ticket or ticket type raises `NotFoundError` (404); `find` methods unwrap the `ticket_type` and `ticket` envelopes.
+`ticketTypes.list`, `ticketTypes.find`, `ticketStates.list`, `tickets.list`, `tickets.find` and `tickets.search` require the `read_tickets` OAuth scope or a workspace API key. Read-only keys can read ticket endpoints and call `tickets.search`; the server allowlists `POST /tickets/search`. `ticketTypes` and `ticketStates` are single-page lists with empty `pages` metadata and no next link. `tickets.list` and `tickets.search` return a `Page`; an empty result comes back as `{"tickets": {}}` and returns zero records with empty pages metadata. `per_page` defaults to 50 and is capped at 150; `sort` or `order_by` accepts `updated_at` or `created_at`, and `order` accepts `asc` or `desc`. Cursor pages return `pages.starting_after` and `pages.next`; `nextPage()` and `autoPagingIter()` follow `pages.next` with its filters and opaque cursor intact (including ascending `updated_at` cursors with a `.bound` suffix) and stop on an empty `tickets` object. A missing, foreign or unavailable ticket or ticket type raises `NotFoundError` (404); `find` methods unwrap the `ticket_type` and `ticket` envelopes.
+
+`tickets.search(filterQuery?, options?)` sends `POST /tickets/search` with `{"filter_query": ...}` in the JSON body for every call: omitted, `undefined` or `null` sends `[]`, and the criteria blocks are passed to the server unchanged without local business validation. `page`, `per_page`, `sort`/`order_by`, `order`, `starting_after`, `created_since` and `updated_since` (Unix seconds) go in the query string; `kind` is a `filter_query` criterion, not a query parameter. The page records the POST method and a copy of the original body, so `nextPage()` and `autoPagingIter()` re-POST that body snapshot to each `pages.next` link even after the caller mutates nested filter inputs, preserving query filters and the opaque cursor suffix; they never switch to GET. `autoPagingIter()` stops when a next link repeats, an empty `{"tickets": {}}` result ends iteration, and `POST` is never retried after a 503 or lost response. Validation failures, missing credentials, forbidden scopes, unavailable workspaces and HTTP 200 error bodies raise the mapped `ApiError` subclasses.
 
 ## Assets
 
@@ -899,7 +925,7 @@ All SDK errors inherit from `GistError`, which extends the native `Error`. Local
 | `ApiError` | any non-2xx, 2xx invalid JSON or 2xx error body | Base API error class; statuses not mapped below (including 409, 413 and 3xx redirects) raise it directly. Exposes `status`, `headers` (lowercase keys), `body` (raw response string), `errors` (object entries only), `code` and `message`. |
 | `BadRequestError` | 400 | |
 | `AuthenticationError` | 401 | Invalid token, or an OAuth token on a resource it cannot access. |
-| `PermissionError` | 403 | Also raised when a read-only API key attempts a write other than `conversations.search`. |
+| `PermissionError` | 403 | Also raised when a read-only API key attempts a write that is not an allowlisted POST search such as `conversations.search` or `tickets.search`. |
 | `NotFoundError` | 404 | |
 | `UnprocessableEntityError` | 422, or 2xx with `errors` | Also raised when a 2xx response has an `errors` body and lacks the operation's expected record, list or marker key; `status` retains the actual 2xx status (usually 200). |
 | `RateLimitError` | 429 | Adds `limit` (base-10 integer or `null`) from `x-ratelimit-limit` and `resetAt` (`Date` or `null`) from `x-ratelimit-reset` epoch seconds. |
@@ -963,7 +989,7 @@ The package ships strict TypeScript declarations and dual ESM/CommonJS builds:
 - `import { GistClient } from "@gistplatform/gist-api"` loads the ESM build with its `.d.ts`.
 - `require("@gistplatform/gist-api")` loads the CommonJS build with its `.d.ts`.
 - Both entry points expose the same named runtime exports: `GistClient`, `Page`, `GistError`, `ConnectionError`, `ApiError`, `BadRequestError`, `AuthenticationError`, `PermissionError`, `NotFoundError`, `UnprocessableEntityError`, `RateLimitError`, `ServerError` and `DEFAULT_BASE_URL`.
-- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Ticket`, `TicketType`, `TicketState`, `TicketsListParams`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
+- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Ticket`, `TicketFilterQuery`, `TicketType`, `TicketState`, `TicketsListParams`, `TicketsSearchParams`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
 
 ```ts
 import {
@@ -1007,7 +1033,7 @@ npm pack --dry-run --ignore-scripts
 
 `npm run verify` runs strict TypeScript typechecking, builds ESM and CommonJS output, runs the offline parity check, and verifies packed consumers. The consumer verifier packs a tarball with lifecycle scripts disabled, checks the published file allowlist and package metadata, installs it offline twice with scripts disabled in isolated ESM and CommonJS consumer projects, runs their runtime fixtures and strict TypeScript fixtures, and confirms the package has no runtime dependencies and that both module formats expose the same named API with correct error class identity within each format.
 
-`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (144 operations and 470 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
+`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (145 operations and 472 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
 
 The live smoke script (`npm run smoke`) is a manual check only and is never run by tests or CI. It writes live data across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records the API cannot delete), so run it only against an authorized test workspace:
 

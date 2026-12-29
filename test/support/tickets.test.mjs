@@ -7,6 +7,7 @@ import {
   NotFoundError,
   Page,
   PermissionError,
+  ServerError,
   UnprocessableEntityError,
 } from "@gistplatform/gist-api";
 import { createMockHttp } from "../helpers/mock-http.mjs";
@@ -432,6 +433,392 @@ test("RES-338 tickets.find raises NotFoundError when the workspace or ticket is 
   assert.equal(mock.requests.length, 1);
   assert.equal(mock.requests[0].method, "GET");
   assert.equal(mock.requests[0].path, "/tickets/7");
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-339 tickets.search posts nested filter_query with time filters and returns a tickets Page [op:tickets.search]", async (t) => {
+  const mock = createMockHttp(t);
+  const readonlyClient = new GistClient({ accessToken: "sk-gist-read-only" });
+  const filter = [
+    {
+      criteria: [
+        { key: "kind", operator: "=", value: "internal" },
+        { key: "title", operator: "~", value: "refund" },
+      ],
+    },
+    {
+      criteria: [
+        { key: "ticket_state_id", operator: "IN", value: [3, 5] },
+      ],
+    },
+  ];
+  const path =
+    "/tickets/search?page=2&per_page=10&order_by=created_at&order=asc" +
+    "&created_since=1735000000&updated_since=1735000100";
+  const page = { first: `https://api.getgist.com${path}`, last: `https://api.getgist.com${path}` };
+  const payload = JSON.stringify({ filter_query: filter });
+  mock.on("POST", path, {
+    status: 200,
+    body: { tickets: [ticket], pages: page },
+  });
+
+  const list = await readonlyClient.tickets.search(filter, {
+    page: 2,
+    per_page: 10,
+    order_by: "created_at",
+    order: "asc",
+    created_since: 1735000000,
+    updated_since: 1735000100,
+  });
+
+  assert.ok(list instanceof Page);
+  assert.deepEqual(list.records, [ticket]);
+  assert.equal(list.length, 1);
+  assert.deepEqual(list.pages, page);
+  assert.equal(list.hasNextPage(), false);
+  assert.equal(await list.nextPage(), null);
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, path);
+  assert.equal(request.headers.authorization, "Bearer sk-gist-read-only");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), payload);
+});
+
+test("RES-340 tickets.search re-POSTs the same original body across cursor pages and stops at an empty tickets object", async (t) => {
+  const mock = createMockHttp(t);
+  const readonlyClient = new GistClient({ accessToken: "sk-gist-read-only" });
+  const filter = [
+    {
+      criteria: [
+        { key: "title", operator: "~", value: "refund" },
+      ],
+    },
+    {
+      criteria: [
+        { key: "ticket_state_id", operator: "IN", value: [3, 5] },
+      ],
+    },
+  ];
+  const payload = JSON.stringify({ filter_query: filter });
+  const otherTicket = { ...ticket, id: 8, number: 43, title: "Billing" };
+  const cursor =
+    "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMDAwMDAwMDAwLDdd.1735000001000000";
+  const nextCursor =
+    "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMDAwMDAwMDAwLDhd.1735000001000000";
+  const basePath =
+    "/tickets/search?order_by=updated_at&order=asc&per_page=2" +
+    "&created_since=1735000000&updated_since=1735000100";
+  const nextPath = `${basePath}&starting_after=${cursor}`;
+  const lastPath = `${basePath}&starting_after=${nextCursor}`;
+  const nextUrl = `https://api.getgist.com${nextPath}`;
+  const lastUrl = `https://api.getgist.com${lastPath}`;
+  mock.on("POST", "/tickets/search", {
+    status: 200,
+    body: { tickets: {} },
+  });
+  mock.on("POST", basePath, {
+    status: 200,
+    body: {
+      tickets: [ticket],
+      pages: { next: nextUrl, starting_after: cursor },
+    },
+  });
+  mock.on("POST", nextPath, {
+    status: 200,
+    body: {
+      tickets: [otherTicket],
+      pages: { next: lastUrl, starting_after: nextCursor },
+    },
+  });
+  mock.on("POST", lastPath, {
+    status: 200,
+    body: { tickets: {} },
+  });
+
+  const empty = await readonlyClient.tickets.search();
+  const firstPage = await readonlyClient.tickets.search(filter, {
+    order_by: "updated_at",
+    order: "asc",
+    per_page: 2,
+    created_since: 1735000000,
+    updated_since: 1735000100,
+  });
+
+  assert.ok(empty instanceof Page);
+  assert.equal(empty.length, 0);
+  assert.deepEqual(empty.records, []);
+  assert.deepEqual(empty.pages, {});
+  assert.equal(empty.hasNextPage(), false);
+  assert.equal(await empty.nextPage(), null);
+  assert.ok(firstPage instanceof Page);
+  assert.deepEqual(firstPage.records, [ticket]);
+  assert.deepEqual(firstPage.pages, { next: nextUrl, starting_after: cursor });
+  assert.equal(firstPage.hasNextPage(), true);
+  assert.equal(mock.requests.length, 2);
+  assert.deepEqual(
+    mock.requests.map((request) => request.path),
+    ["/tickets/search", basePath],
+  );
+
+  filter[0].criteria[0].value = "tampered";
+  filter[1].criteria[0].value.push(99);
+  const secondPage = await firstPage.nextPage();
+
+  assert.ok(secondPage instanceof Page);
+  assert.deepEqual(secondPage.records, [otherTicket]);
+  assert.deepEqual(secondPage.pages, { next: lastUrl, starting_after: nextCursor });
+  assert.equal(secondPage.hasNextPage(), true);
+  assert.equal(mock.requests.length, 3);
+  assert.equal(mock.requests[2].method, "POST");
+  assert.equal(mock.requests[2].path, nextPath);
+  assert.equal(mock.requests[2].text(), payload);
+
+  const thirdPage = await secondPage.nextPage();
+
+  assert.ok(thirdPage instanceof Page);
+  assert.deepEqual(thirdPage.records, []);
+  assert.deepEqual(thirdPage.pages, {});
+  assert.equal(thirdPage.hasNextPage(), false);
+  assert.equal(await thirdPage.nextPage(), null);
+  assert.equal(mock.requests.length, 4);
+  assert.equal(mock.requests[3].method, "POST");
+  assert.equal(mock.requests[3].path, lastPath);
+  assert.equal(mock.requests[3].text(), payload);
+  assert.deepEqual(
+    mock.requests.map((request) => request.text()),
+    ['{"filter_query":[]}', payload, payload, payload],
+  );
+  assert.ok(mock.requests.every((request) => request.method === "POST"));
+  assert.ok(
+    mock.requests.every(
+      (request) => request.headers.authorization === "Bearer sk-gist-read-only",
+    ),
+  );
+  assert.ok(
+    mock.requests.every(
+      (request) => request.headers["content-type"] === "application/json",
+    ),
+  );
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket search auto-paging stops when pages.next repeats", async (t) => {
+  const mock = createMockHttp(t);
+  const filter = [
+    { criteria: [{ key: "kind", operator: "=", value: "internal" }] },
+  ];
+  const payload = JSON.stringify({ filter_query: filter });
+  const otherTicket = { ...ticket, id: 8, number: 43, title: "Billing" };
+  const firstPath = "/tickets/search?per_page=1";
+  const nextPath = "/tickets/search?per_page=1&starting_after=repeat";
+  const nextUrl = `https://api.getgist.com${nextPath}`;
+  mock.on("POST", firstPath, {
+    status: 200,
+    body: { tickets: [ticket], pages: { next: nextUrl } },
+  });
+  mock.on("POST", nextPath, {
+    status: 200,
+    body: { tickets: [otherTicket], pages: { next: nextUrl } },
+  });
+  const page = await makeClient().tickets.search(filter, { per_page: 1 });
+
+  assert.equal(mock.requests.length, 1);
+  const iterator = page.autoPagingIter();
+  assert.equal(mock.requests.length, 1);
+  const records = [];
+  for await (const record of iterator) {
+    records.push(record);
+  }
+
+  assert.deepEqual(records, [ticket, otherTicket]);
+  assert.equal(mock.requests.length, 2);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.text()]),
+    [
+      ["POST", firstPath, payload],
+      ["POST", nextPath, payload],
+    ],
+  );
+  assert.ok(mock.unexpected.length === 0);
+});
+
+test("ticket search does not retry a 503 even with retries enabled", async (t) => {
+  const mock = createMockHttp(t);
+  const pauses = [];
+  const retryingClient = new GistClient({
+    accessToken: "sk-gist-read-only",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const path = "/tickets/search?page=1";
+  mock.on("POST", path, {
+    status: 503,
+    body: { status: "error", errors: "Unavailable" },
+  });
+
+  await assert.rejects(
+    () => retryingClient.tickets.search([], { page: 1 }),
+    (error) => {
+      assert.ok(error instanceof ServerError);
+      assert.equal(error.status, 503);
+      assert.equal(error.message, "Unavailable");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.requests[0].method, "POST");
+  assert.equal(mock.requests[0].path, path);
+  assert.equal(mock.requests[0].text(), '{"filter_query":[]}');
+  assert.equal(pauses.length, 0);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket search raises mapped errors for invalid input, credentials, scope and unavailable workspaces", async (t) => {
+  const mock = createMockHttp(t);
+  const client = makeClient();
+  const cases = [
+    {
+      path: "/tickets/search?page=1",
+      body: { filter_query: "bad" },
+      status: 400,
+      response: {
+        errors: [
+          {
+            code: "invalid_parameters",
+            message: "filter_query must be an array of blocks with criteria",
+          },
+        ],
+      },
+      expected: {
+        error: BadRequestError,
+        status: 400,
+        code: "invalid_parameters",
+        message: "filter_query must be an array of blocks with criteria",
+      },
+      call: () => client.tickets.search("bad", { page: 1 }),
+    },
+    {
+      path: "/tickets/search?page=0",
+      body: { filter_query: [] },
+      status: 400,
+      response: {
+        errors: [
+          { code: "invalid_parameters", message: "Invalid ticket pagination" },
+        ],
+      },
+      expected: {
+        error: BadRequestError,
+        status: 400,
+        code: "invalid_parameters",
+        message: "Invalid ticket pagination",
+      },
+      call: () => client.tickets.search([], { page: 0 }),
+    },
+    {
+      path: "/tickets/search?order=desc",
+      body: { filter_query: [] },
+      status: 401,
+      response: {
+        errors: [
+          {
+            code: "authentication_failed",
+            message: "Access token is missing in the request",
+          },
+        ],
+      },
+      expected: {
+        error: AuthenticationError,
+        status: 401,
+        code: "authentication_failed",
+        message: "Access token is missing in the request",
+      },
+      call: () => client.tickets.search([], { order: "desc" }),
+    },
+    {
+      path: "/tickets/search?order=asc",
+      body: { filter_query: [] },
+      status: 403,
+      response: {
+        errors: [{ code: "action_forbidden", message: "Forbidden" }],
+      },
+      expected: {
+        error: PermissionError,
+        status: 403,
+        code: "action_forbidden",
+        message: "Forbidden",
+      },
+      call: () => client.tickets.search([], { order: "asc" }),
+    },
+    {
+      path: "/tickets/search?per_page=1",
+      body: { filter_query: [] },
+      status: 404,
+      response: {
+        errors: [
+          {
+            code: "not_found",
+            field: "id",
+            value: null,
+            message: "Couldn't find Ticket",
+          },
+        ],
+      },
+      expected: {
+        error: NotFoundError,
+        status: 404,
+        code: "not_found",
+        message: "Couldn't find Ticket",
+      },
+      call: () => client.tickets.search([], { per_page: 1 }),
+    },
+    {
+      path: "/tickets/search?per_page=2",
+      body: { filter_query: [] },
+      status: 200,
+      response: {
+        errors: ["Something went wrong. Please try again later."],
+      },
+      expected: {
+        error: UnprocessableEntityError,
+        status: 200,
+        code: null,
+        message: "Something went wrong. Please try again later.",
+      },
+      call: () => client.tickets.search([], { per_page: 2 }),
+    },
+  ];
+  for (const entry of cases) {
+    mock.on("POST", entry.path, {
+      status: entry.status,
+      body: entry.response,
+    });
+  }
+
+  for (const entry of cases) {
+    await assert.rejects(entry.call, (error) => {
+      assert.ok(error instanceof entry.expected.error);
+      assert.equal(error.status, entry.expected.status);
+      assert.equal(error.code, entry.expected.code);
+      assert.equal(error.message, entry.expected.message);
+      return true;
+    });
+  }
+  assert.equal(mock.requests.length, cases.length);
+  assert.ok(mock.requests.every((request) => request.method === "POST"));
+  assert.deepEqual(
+    mock.requests.map((request) => [request.path, request.text()]),
+    cases.map((entry) => [entry.path, JSON.stringify(entry.body)]),
+  );
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("a non-serializable ticket search cannot become an unfiltered request", async (t) => {
+  const mock = createMockHttp(t);
+  await assert.rejects(() => makeClient().tickets.search(() => 1), TypeError);
+  assert.equal(mock.requests.length, 0);
   assert.equal(mock.unexpected.length, 0);
 });
 

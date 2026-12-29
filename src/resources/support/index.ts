@@ -108,6 +108,31 @@ export interface TicketsListParams {
   starting_after?: string;
 }
 
+export interface TicketsSearchParams {
+  page?: number;
+  per_page?: number;
+  sort?: TicketSort;
+  order_by?: TicketSort;
+  order?: TicketOrder;
+  starting_after?: string;
+  created_since?: number;
+  updated_since?: number;
+}
+
+export interface TicketFilterCondition {
+  key: string;
+  operator: string;
+  value: unknown;
+  [key: string]: unknown;
+}
+
+export interface TicketFilterBlock {
+  criteria: TicketFilterCondition[];
+  [key: string]: unknown;
+}
+
+export type TicketFilterQuery = TicketFilterBlock[];
+
 export interface TicketTypes {
   list(params?: TicketTypesListParams): Promise<Page<TicketType>>;
   find(id: string | number, params?: TicketTypesFindParams): Promise<TicketType>;
@@ -120,6 +145,10 @@ export interface TicketStates {
 export interface Tickets {
   list(params?: TicketsListParams): Promise<Page<Ticket>>;
   find(id: string | number): Promise<Ticket>;
+  search(
+    filterQuery?: TicketFilterQuery | null,
+    params?: TicketsSearchParams,
+  ): Promise<Page<Ticket>>;
 }
 
 export interface SupportResources {
@@ -194,6 +223,26 @@ export function createSupportResources(transport: Transport): SupportResources {
         path("tickets", requireId(id)),
         "ticket",
       );
+    },
+    async search(filterQuery, params = {}) {
+      let filter: unknown = [];
+      if (filterQuery !== null && filterQuery !== undefined) {
+        const serialized = JSON.stringify(filterQuery);
+        if (serialized === undefined) {
+          throw new TypeError("filter_query must be JSON serializable");
+        }
+        filter = JSON.parse(serialized);
+      }
+      const requestBody = { filter_query: filter };
+      const response = await transport.request("POST", "/tickets/search", {
+        query: params as Record<string, unknown>,
+        body: requestBody,
+        expect: "tickets",
+      });
+      return new Page<Ticket>(transport, response, "tickets", {
+        method: "POST",
+        body: requestBody,
+      });
     },
   };
 

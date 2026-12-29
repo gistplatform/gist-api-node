@@ -210,6 +210,9 @@ export type {
   SupportResources,
   Ticket,
   TicketCreatedBy,
+  TicketFilterBlock,
+  TicketFilterCondition,
+  TicketFilterQuery,
   TicketKind,
   TicketOrder,
   TicketSort,
@@ -223,6 +226,7 @@ export type {
   TicketTypesListParams,
   Tickets,
   TicketsListParams,
+  TicketsSearchParams,
   TicketTypeSummary,
 } from "./bindings/support.js";
 export type {
