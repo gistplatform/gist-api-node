@@ -10,6 +10,10 @@ import {
   UnprocessableEntityError,
   type Article,
   type ArticleCreateRequest,
+  type ArticleRedirect,
+  type ArticleRedirectCreateRequest,
+  type ArticleRedirectDeleteResult,
+  type ArticleRedirects,
   type Asset,
   type CampaignActionResult,
   type CampaignSubscribeInput,
@@ -210,6 +214,50 @@ async function typeChecks(): Promise<void> {
   const collection: Promise<Collection> = client.collections.find(
     "getting-started",
   );
+  const articleRedirects: ArticleRedirects = client.articleRedirects;
+  const articleRedirectsPage: Promise<Page<ArticleRedirect>> =
+    client.articleRedirects.list({
+      locale: "en",
+      q: "100% old",
+      page: 1,
+      per_page: 10,
+    });
+  const articleRedirect: Promise<ArticleRedirect> =
+    client.articleRedirects.find(8);
+  const unavailableArticleRedirect: ArticleRedirect = {
+    id: 12,
+    source_id: 42,
+    from_url: "https://help.example.org/en/article/42-old",
+    locale: "en",
+    target_type: "article",
+    target_id: 71,
+    anchor: null,
+    target_title: null,
+    to_url: null,
+    status: "target_unavailable",
+    created_at: "2026-12-27T09:00:00Z",
+    updated_at: "2026-12-27T09:00:00Z",
+  };
+  const articleRedirectTargetTitle: string | null =
+    unavailableArticleRedirect.target_title;
+  const articleRedirectToUrl: string | null =
+    unavailableArticleRedirect.to_url;
+  const articleRedirectInput: ArticleRedirectCreateRequest = {
+    from_url: "/article/42-old",
+    locale: "en",
+    target_type: "article",
+    target_id: 71,
+    anchor: "#tags",
+  };
+  const createdArticleRedirect: Promise<ArticleRedirect> =
+    client.articleRedirects.create(articleRedirectInput);
+  const updatedArticleRedirect: Promise<ArticleRedirect> =
+    client.articleRedirects.update(8, {
+      target_type: "collection",
+      target_id: 99,
+    });
+  const deletedArticleRedirect: Promise<ArticleRedirectDeleteResult> =
+    client.articleRedirects.delete(8);
   const asset: Promise<Asset> = client.assets.upload("/tmp/a.png", {
     filename: "a.png",
     contentType: "image/png",
@@ -235,6 +283,16 @@ async function typeChecks(): Promise<void> {
   void article;
   void articleInput;
   void collection;
+  void articleRedirects;
+  void articleRedirectsPage;
+  void articleRedirect;
+  void unavailableArticleRedirect;
+  void articleRedirectTargetTitle;
+  void articleRedirectToUrl;
+  void articleRedirectInput;
+  void createdArticleRedirect;
+  void updatedArticleRedirect;
+  void deletedArticleRedirect;
   void asset;
   void newsItem;
   void store;
@@ -348,6 +406,8 @@ async function typeChecks(): Promise<void> {
   void wrongFinancial;
   void wrongAmount;
 
+  // @ts-expect-error articleRedirects.update requires target_type
+  void client.articleRedirects.update(8, { from_url: "/article/42-new" });
   // @ts-expect-error company create requires external_id or domain
   const missingCompanyKey: CompanyCreateInput = { name: "Acme" };
   // @ts-expect-error deal list status is constrained

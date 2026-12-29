@@ -191,6 +191,58 @@ export interface CollectionDeleteResult {
   [key: string]: unknown;
 }
 
+export type ArticleRedirectTargetType = "article" | "collection" | "help_center";
+
+export type ArticleRedirectStatus =
+  | "active"
+  | "source_published"
+  | "target_unavailable";
+
+export interface ArticleRedirect {
+  id: number;
+  source_id: number;
+  from_url: string;
+  locale: string;
+  target_type: ArticleRedirectTargetType;
+  target_id: number | null;
+  anchor: string | null;
+  target_title: string | null;
+  to_url: string | null;
+  status: ArticleRedirectStatus;
+  created_at: string;
+  updated_at: string;
+  [key: string]: unknown;
+}
+
+export interface ArticleRedirectsListParams {
+  page?: number;
+  per_page?: number;
+  locale?: string;
+  q?: string;
+}
+
+export interface ArticleRedirectCreateRequest {
+  from_url: string;
+  locale: string;
+  target_type: ArticleRedirectTargetType;
+  target_id?: number | null;
+  anchor?: string | null;
+  [key: string]: unknown;
+}
+
+export interface ArticleRedirectUpdateRequest {
+  target_type: ArticleRedirectTargetType;
+  target_id?: number | null;
+  anchor?: string | null;
+  [key: string]: unknown;
+}
+
+export interface ArticleRedirectDeleteResult {
+  id: number;
+  deleted: boolean;
+  [key: string]: unknown;
+}
+
 export interface Asset {
   url: string;
   content_type: string;
@@ -376,6 +428,14 @@ export interface Collections {
   delete(id: string | number): Promise<CollectionDeleteResult>;
 }
 
+export interface ArticleRedirects {
+  list(params?: ArticleRedirectsListParams): Promise<Page<ArticleRedirect>>;
+  find(id: string | number): Promise<ArticleRedirect>;
+  create(attrs: ArticleRedirectCreateRequest): Promise<ArticleRedirect>;
+  update(id: string | number, attrs: ArticleRedirectUpdateRequest): Promise<ArticleRedirect>;
+  delete(id: string | number): Promise<ArticleRedirectDeleteResult>;
+}
+
 export interface Assets {
   upload(file: AssetUploadFile, options?: AssetUploadOptions): Promise<Asset>;
 }
@@ -409,6 +469,7 @@ export interface NewsItems {
 export interface ContentResources {
   readonly articles: Articles;
   readonly collections: Collections;
+  readonly articleRedirects: ArticleRedirects;
   readonly assets: Assets;
   readonly newsCenters: NewsCenters;
   readonly newsItems: NewsItems;
@@ -668,6 +729,49 @@ export function createContentResources(transport: Transport): ContentResources {
     },
   };
 
+  const articleRedirects: ArticleRedirects = {
+    async list(params) {
+      return await listPage<ArticleRedirect>(
+        transport,
+        "/article_redirects",
+        "redirects",
+        params,
+      );
+    },
+    async find(id) {
+      return await getEnvelope<ArticleRedirect>(
+        transport,
+        path("article_redirects", requireId(id)),
+        "redirect",
+      );
+    },
+    async create(attrs) {
+      return await sendEnvelope<ArticleRedirect>(
+        transport,
+        "POST",
+        "/article_redirects",
+        attrs,
+        "redirect",
+      );
+    },
+    async update(id, attrs) {
+      return await sendEnvelope<ArticleRedirect>(
+        transport,
+        "PATCH",
+        path("article_redirects", requireId(id)),
+        attrs,
+        "redirect",
+      );
+    },
+    async delete(id) {
+      return (await transport.request(
+        "DELETE",
+        path("article_redirects", requireId(id)),
+        { expect: "deleted" },
+      )) as ArticleRedirectDeleteResult;
+    },
+  };
+
   const assets: Assets = {
     async upload(file, options) {
       const { filename, contentType } = normalizeUploadOptions(options);
@@ -747,5 +851,5 @@ export function createContentResources(transport: Transport): ContentResources {
     },
   };
 
-  return { articles, collections, assets, newsCenters, newsItems };
+  return { articles, collections, articleRedirects, assets, newsCenters, newsItems };
 }

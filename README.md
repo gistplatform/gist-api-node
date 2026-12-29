@@ -606,6 +606,24 @@ for (let pageNumber = 1; ; pageNumber += 1) {
 
 Use the numeric `slug_id` for articles and collections. The SDK also accepts these IDs as strings. `articles.create` requires a `translations` locale map with `title`, `html_text` and `author_id`; `status` defaults to `draft`. `parent_id` and `secondary_ids` are collection slug IDs, and `articles.search` uses `language` (not `locale`) and returns only published articles. `collections.create` requires a `translations` locale map whose values have `name`, `description` and `icon`, plus optional `parent_collection_id`; the API ignores stale top-level `name`/`parent_id` fields. Create and update validation failures sometimes arrive as HTTP 200 with `errors` and raise `UnprocessableEntityError` retaining status 200. Deleting articles or collections returns the whole `{ message }` body; deleting a nonexistent article slug also succeeds with a message. Content resources are API key only.
 
+## Article redirects
+
+```js
+await client.articleRedirects.list({ locale: "en", q: "old", page: 1, per_page: 25 });
+await client.articleRedirects.find(8);
+await client.articleRedirects.create({
+  from_url: "/article/42-old.md",
+  locale: "en",
+  target_type: "article",
+  target_id: 71,
+  anchor: "#tags",
+});
+await client.articleRedirects.update(8, { target_type: "collection", target_id: 99 });
+await client.articleRedirects.delete(8); // returns the whole { id, deleted } body
+```
+
+`articleRedirects.list` accepts `locale`, `q`, `page` and `per_page` (default 25, maximum 100) and returns a `Page`; `nextPage()` and `autoPagingIter()` follow the server's page link with its locale and literal search filter preserved. `find`, `create` and `update` unwrap the `redirect` envelope, and `delete` sends a bodyless `DELETE`, expects the `deleted` marker and returns the whole `{ id, deleted }` response. `create` requires `from_url`, `locale`, `target_type` and `target_id` for article or collection destinations; `update` changes only the destination (`target_type`, plus optional `target_id`/`anchor`). `anchor` applies to article destinations only and `#` is optional. Article redirects require a workspace API key: read-only keys may list and find, writes with a read-only key return 403 `PermissionError`, and OAuth tokens return 401. Writes never retry after a lost response; invalid IDs and non-object attributes fail locally before any request.
+
 ## Assets
 
 ```js
@@ -809,7 +827,7 @@ All SDK errors inherit from `GistError`, which extends the native `Error`. Local
 | `RateLimitError` | 429 | Adds `limit` (base-10 integer or `null`) from `x-ratelimit-limit` and `resetAt` (`Date` or `null`) from `x-ratelimit-reset` epoch seconds. |
 | `ServerError` | any 5xx | |
 
-Some API failures arrive as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record, list key or marker and does not find it, the client raises `UnprocessableEntityError` whose message is extracted from the body, or `The API returned errors with HTTP <status>` when no usable text exists. Presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`contacts.batchStatus`, `subscriptionTypes.subscribe`, `subscriptionTypes.unsubscribe`, `forms.subscribe`, `campaigns.subscribe`, `campaigns.unsubscribe`) return such bodies unchanged. Whole-body marker operations (`client.tokenInfo` expects `workspace_id`, `contacts.batchCreate` expects `batch_id`, and deletes of articles, collections and news items expect `message`) raise `UnprocessableEntityError` in the same way.
+Some API failures arrive as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record, list key or marker and does not find it, the client raises `UnprocessableEntityError` whose message is extracted from the body, or `The API returned errors with HTTP <status>` when no usable text exists. Presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`contacts.batchStatus`, `subscriptionTypes.subscribe`, `subscriptionTypes.unsubscribe`, `forms.subscribe`, `campaigns.subscribe`, `campaigns.unsubscribe`) return such bodies unchanged. Whole-body marker operations (`client.tokenInfo` expects `workspace_id`, `contacts.batchCreate` expects `batch_id`, `articleRedirects.delete` expects `deleted`, and deletes of articles, collections and news items expect `message`) raise `UnprocessableEntityError` in the same way.
 
 Error messages use the first structured `errors` object's `code` and non-empty `message`, then the first usable string when there are no object entries, then top-level `message`, top-level `error`, and finally `HTTP <status>` (or `The API returned errors with HTTP <status>` for 2xx error bodies). `headers` keys are lowercase. Non-JSON error bodies preserve the raw `body` and fallback status message. Invalid UTF-8 is scrubbed with replacement. An empty 2xx response returns `null` before list wrapping (a list method returns an empty page); invalid nonempty JSON in a 2xx response raises plain `ApiError` with message `Invalid JSON in response (HTTP <status>)` and is not retried. Non-object 2xx JSON is returned unchanged or wraps as an empty page, never causing field access errors.
 
@@ -867,7 +885,7 @@ The package ships strict TypeScript declarations and dual ESM/CommonJS builds:
 - `import { GistClient } from "@gistplatform/gist-api"` loads the ESM build with its `.d.ts`.
 - `require("@gistplatform/gist-api")` loads the CommonJS build with its `.d.ts`.
 - Both entry points expose the same named runtime exports: `GistClient`, `Page`, `GistError`, `ConnectionError`, `ApiError`, `BadRequestError`, `AuthenticationError`, `PermissionError`, `NotFoundError`, `UnprocessableEntityError`, `RateLimitError`, `ServerError` and `DEFAULT_BASE_URL`.
-- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
+- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `ArticleRedirect`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
 
 ```ts
 import {
@@ -911,7 +929,7 @@ npm pack --dry-run --ignore-scripts
 
 `npm run verify` runs strict TypeScript typechecking, builds ESM and CommonJS output, runs the offline parity check, and verifies packed consumers. The consumer verifier packs a tarball with lifecycle scripts disabled, checks the published file allowlist and package metadata, installs it offline twice with scripts disabled in isolated ESM and CommonJS consumer projects, runs their runtime fixtures and strict TypeScript fixtures, and confirms the package has no runtime dependencies and that both module formats expose the same named API with correct error class identity within each format.
 
-`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (130 operations and 442 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
+`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (135 operations and 452 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
 
 The live smoke script (`npm run smoke`) is a manual check only and is never run by tests or CI. It writes live data across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records the API cannot delete), so run it only against an authorized test workspace:
 

@@ -39,7 +39,10 @@ const client = new GistClient({ accessToken: "tok" });
 assert.equal(client.baseUrl, "https://api.getgist.com");
 assert.equal(client.contacts, client.contacts);
 assert.equal(client.ecommerce.stores, client.ecommerce.stores);
+assert.equal(client.articleRedirects, client.articleRedirects);
 assert.equal(typeof client.contacts.findBy, "function");
+assert.equal(typeof client.articleRedirects.list, "function");
+assert.equal(typeof client.articleRedirects.delete, "function");
 assert.equal(typeof client.ecommerce.orders.update, "function");
 
 const notFound = ApiError.fromResponse({
