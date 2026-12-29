@@ -89,6 +89,12 @@ assert.equal(typeof client.insights.create, "function");
 assert.equal(typeof client.insights.update, "function");
 assert.equal(typeof client.insights.extract, "function");
 assert.equal(typeof client.insights.extraction, "function");
+assert.equal(client.boards, client.boards);
+assert.equal(typeof client.boards.list, "function");
+assert.equal(typeof client.boards.find, "function");
+assert.equal(client.roadmap, client.roadmap);
+assert.equal(typeof client.roadmap.list, "function");
+assert.equal(typeof client.roadmap.find, "function");
 assert.equal(typeof client.conversations.convertToTicket, "function");
 assert.equal(typeof client.ecommerce.orders.update, "function");
 

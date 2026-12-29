@@ -1,6 +1,6 @@
 # @gistplatform/gist-api
 
-The official Node.js server client for the [Gist API](https://developers.getgist.com/): contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, notes, deals and pipelines, help center articles and collections, article redirects, ideas, idea issue links, insights and transcript extraction, tickets, news, file uploads and ecommerce.
+The official Node.js server client for the [Gist API](https://developers.getgist.com/): contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, notes, deals and pipelines, help center articles and collections, article redirects, ideas, idea issue links, insights and transcript extraction, boards and the public roadmap, tickets, news, file uploads and ecommerce.
 
 Node.js 22+ server client. It uses the built-in `node:http` and `node:https` modules, has zero runtime dependencies, ships strict TypeScript declarations, and provides both ESM `import` and CommonJS `require` entry points.
 
@@ -30,6 +30,7 @@ Node.js 22+ server client. It uses the built-in `node:http` and `node:https` mod
 - [Ideas](#ideas)
 - [Idea issue links](#idea-issue-links)
 - [Insights](#insights)
+- [Boards and roadmap](#boards-and-roadmap)
 - [Tickets](#tickets)
 - [Assets](#assets)
 - [News](#news)
@@ -152,6 +153,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `ideas` | Yes, with `read_ideas` for list/find, `write_ideas` for create/update and `publish_feedback` for status preview/change |
 | `ideaIssues` | Yes, with `read_ideas` for list/search, `write_ideas` for create/refresh/unlink and `publish_feedback` for update; `statusEvent` needs an OAuth token from the linked provider application's Gist grant with `write_ideas` (workspace API keys and other OAuth applications receive 403). A controlling link (`sync: true`) also needs `publish_feedback` for refresh, statusEvent and unlink. |
 | `insights` | Yes, with `read_insights` for list/find and `write_insights` for create/update; `insights.extract` and `insights.extraction` are API-key only (OAuth tokens receive 401) |
+| `boards`, `roadmap` | Yes, with the `read_ideas` scope or a workspace API key (read-only keys can read) |
 | `client.tokenInfo` | Yes, with any valid token |
 | Everything else: `contacts.batchStatus`, `contacts.companies`, `contacts.addCompany`, `contacts.removeCompany`, `events.track`, subscription types, segments, forms, campaigns, companies, company properties, contact notes, company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items and ecommerce | No: API key only |
 
@@ -913,6 +915,38 @@ if (extraction.status === "completed") {
 
 `insights.extract` and `insights.extraction` require a full workspace API key for the same workspace and are API-key-only: OAuth tokens receive 401 `AuthenticationError`, read-only keys receive 403 `PermissionError` (`This API key is read only` on `extract` and `Feedback access denied` on `extraction`), and keys without full access receive 403. Both unwrap the `extraction` envelope and preserve all server fields such as `status`, `candidates` and `error` in queued, running, completed and failed states. `extract` sends only the caller's `request_id`, explicit `confirm: true` and ordered `messages` of `{ from, text }` (`from` is `customer`, `teammate`, `assistant` or `bot`) in a flat JSON body with no query; it never generates a request ID or confirmation, does not validate transcript business rules locally, preserves message order, and never polls or retrieves automatically. Repeating the same full key, request ID and ordered messages replays the stored extraction; a different payload with the same request ID returns plain `ApiError` with status 409, code `not_unique`, field `request_id` and message `Request already used`. `extraction` takes the same opaque `request_id` as one percent-encoded path segment, needs no query or body, and only the same full key can retrieve its stored result: another full key or a missing result returns `NotFoundError` 404 `Couldn't find InsightExtraction`. Validation failures return 422. `extract` never retries after an uncertain delivery, read timeout, reset or 5xx; `extraction` follows the GET retry rules, and 429 and pre-connection retries apply to both. Client and error diagnostics never include transcript text or credentials; invalid request IDs and non-object `extract` attributes fail locally before any request.
 
+## Boards and roadmap
+
+```js
+// List boards (paging only; read-only keys can read)
+const boards = await client.boards.list({ page: 1, per_page: 20 });
+for (const board of boards) {
+  console.log(board.id, board.name);
+}
+boards.pages;
+await boards.nextPage();
+
+// Find a board and unwrap the board envelope
+await client.boards.find(3);
+
+// List live roadmap entries filtered by board and status
+const roadmap = await client.roadmap.list({
+  board_id: 3,
+  status: "planned",
+  page: 1,
+  per_page: 20,
+});
+for (const post of roadmap) {
+  console.log(post.id, post.title, post.votes);
+}
+await roadmap.nextPage();
+
+// Retrieve a live post by its public post ID (not the idea ID)
+await client.roadmap.find(7);
+```
+
+`boards.list`, `boards.find`, `roadmap.list` and `roadmap.find` require the `read_ideas` OAuth scope or a workspace API key; read-only keys can read. `boards.list` returns a `Page` of boards with `id` and `name` ordered by position then id, and accepts only `page` and `per_page` (default 50, maximum 60); any other query key such as `board_id` or `q` is sent unchanged and the server returns `422 UnprocessableEntityError` (`invalid_record`). `roadmap.list` returns a `Page` of live published roadmap posts with optional `board_id`, `status` (`open`, `considering`, `planned`, `in_progress`, `shipped` or `not_planned`) and paging; unknown or malformed filters are sent unchanged and rejected by the server with 422. Both list methods keep `total_count` on the wire, do not expose it on the page object, preserve filters in `pages.next`, page lazily without prefetch, and follow the shared GET retry rules. Post objects contain the public post `id`, live `title`, sanitized `body_html`, `board_id`, `status`, `votes` and `published_at`; unknown fields are preserved. `boards.find` and `roadmap.find` unwrap their `board` and `post` envelopes, require no query or body, percent-encode one path segment, and reject missing, blank, `.` and `..` IDs locally before any request (using `post_id` in roadmap errors). Missing boards and missing, draft or unpublished posts return `404 NotFoundError` (`not_found`, `Couldn't find Public_roadmap`) without any draft lookup or fallback to private post or idea routes; a portal or workspace without Feedback access returns 404, and an OAuth token without `read_ideas` receives `403 PermissionError` (`Feedback access denied`). The client adds no local business validation.
+
 ## Tickets
 
 ```js
@@ -1342,7 +1376,7 @@ The package ships strict TypeScript declarations and dual ESM/CommonJS builds:
 - `import { GistClient } from "@gistplatform/gist-api"` loads the ESM build with its `.d.ts`.
 - `require("@gistplatform/gist-api")` loads the CommonJS build with its `.d.ts`.
 - Both entry points expose the same named runtime exports: `GistClient`, `Page`, `GistError`, `ConnectionError`, `ApiError`, `BadRequestError`, `AuthenticationError`, `PermissionError`, `NotFoundError`, `UnprocessableEntityError`, `RateLimitError`, `ServerError` and `DEFAULT_BASE_URL`.
-- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationConvertToTicketInput`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Idea`, `IdeaCreateInput`, `IdeaUpdateInput`, `IdeaIssue`, `IdeaIssueCreateInput`, `IdeaIssueSearchInput`, `IdeaIssueSearchResult`, `IdeaIssueUpdateInput`, `IdeaIssueStatusEventInput`, `IdeaIssueStatusEventResult`, `IdeaIssueUnlinkInput`, `IdeaIssueProvider`, `IdeaIssueGithubDestination`, `IdeaIssueJiraDestination`, `IdeaIssueProviderName`, `IdeaIssueExternalProvider`, `IdeaIssuesResult`, `IdeaIssues`, `IdeaStatus`, `IdeaStatusPreview`, `IdeaStatusPreviewInput`, `IdeaChangeStatusInput`, `IdeaListParams`, `Ideas`, `Insight`, `InsightCreateInput`, `InsightExtractInput`, `InsightExtraction`, `InsightExtractionCandidate`, `InsightExtractionMessage`, `InsightExtractionMessageRole`, `InsightExtractionStatus`, `InsightUpdateInput`, `InsightListParams`, `InsightOrigin`, `InsightKind`, `Insights`, `InsightsResources`, `Ticket`, `TicketActorFrom`, `TicketAddNoteInput`, `TicketAssigneeType`, `TicketAssignInput`, `TicketChangeStatusInput`, `TicketContactIdentifier`, `TicketCreateInput`, `TicketDeleteInput`, `TicketFilterQuery`, `TicketLinkInput`, `TicketMessage`, `TicketMessageAuthor`, `TicketMessageFrom`, `TicketMessageInput`, `TicketMessagesParams`, `TicketShareInput`, `TicketStatus`, `TicketType`, `TicketState`, `TicketsListParams`, `TicketsSearchParams`, `TicketUnlinkInput`, `TicketUpdateInput`, `TicketWriteFields`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
+- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationConvertToTicketInput`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Idea`, `IdeaCreateInput`, `IdeaUpdateInput`, `IdeaIssue`, `IdeaIssueCreateInput`, `IdeaIssueSearchInput`, `IdeaIssueSearchResult`, `IdeaIssueUpdateInput`, `IdeaIssueStatusEventInput`, `IdeaIssueStatusEventResult`, `IdeaIssueUnlinkInput`, `IdeaIssueProvider`, `IdeaIssueGithubDestination`, `IdeaIssueJiraDestination`, `IdeaIssueProviderName`, `IdeaIssueExternalProvider`, `IdeaIssuesResult`, `IdeaIssues`, `IdeaStatus`, `IdeaStatusPreview`, `IdeaStatusPreviewInput`, `IdeaChangeStatusInput`, `IdeaListParams`, `Ideas`, `Insight`, `InsightCreateInput`, `InsightExtractInput`, `InsightExtraction`, `InsightExtractionCandidate`, `InsightExtractionMessage`, `InsightExtractionMessageRole`, `InsightExtractionStatus`, `InsightUpdateInput`, `InsightListParams`, `InsightOrigin`, `InsightKind`, `Insights`, `InsightsResources`, `Board`, `BoardListParams`, `Boards`, `Roadmap`, `RoadmapListParams`, `RoadmapPost`, `RoadmapResources`, `RoadmapStatus`, `Ticket`, `TicketActorFrom`, `TicketAddNoteInput`, `TicketAssigneeType`, `TicketAssignInput`, `TicketChangeStatusInput`, `TicketContactIdentifier`, `TicketCreateInput`, `TicketDeleteInput`, `TicketFilterQuery`, `TicketLinkInput`, `TicketMessage`, `TicketMessageAuthor`, `TicketMessageFrom`, `TicketMessageInput`, `TicketMessagesParams`, `TicketShareInput`, `TicketStatus`, `TicketType`, `TicketState`, `TicketsListParams`, `TicketsSearchParams`, `TicketUnlinkInput`, `TicketUpdateInput`, `TicketWriteFields`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
 
 ```ts
 import {
@@ -1386,7 +1420,7 @@ npm pack --dry-run --ignore-scripts
 
 `npm run verify` runs strict TypeScript typechecking, builds ESM and CommonJS output, runs the offline parity check, and verifies packed consumers. The consumer verifier packs a tarball with lifecycle scripts disabled, checks the published file allowlist and package metadata, installs it offline twice with scripts disabled in isolated ESM and CommonJS consumer projects, runs their runtime fixtures and strict TypeScript fixtures, and confirms the package has no runtime dependencies and that both module formats expose the same named API with correct error class identity within each format.
 
-`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (175 operations and 532 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
+`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (179 operations and 540 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
 
 The live smoke script (`npm run smoke`) is a manual check only and is never run by tests or CI. It writes live data across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records the API cannot delete), so run it only against an authorized test workspace:
 

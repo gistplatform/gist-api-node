@@ -15,6 +15,9 @@ import {
   type ArticleRedirectDeleteResult,
   type ArticleRedirects,
   type Asset,
+  type Board,
+  type BoardListParams,
+  type Boards,
   type CampaignActionResult,
   type CampaignSubscribeInput,
   type CampaignUnsubscribeInput,
@@ -94,6 +97,11 @@ import {
   type NewsItem,
   type NotesResource,
   type PeopleResources,
+  type Roadmap,
+  type RoadmapListParams,
+  type RoadmapPost,
+  type RoadmapResources,
+  type RoadmapStatus,
   type SubscriptionTypeActionInput,
   type SubscriptionTypeContact,
   type SupportResources,
@@ -147,6 +155,7 @@ const crm: CrmResources = client;
 const content: ContentResources = client;
 const ideasResources: IdeasResources = client;
 const insightsResources: InsightsResources = client;
+const roadmapResources: RoadmapResources = client;
 const support: SupportResources = client;
 const commerce: CommerceResources = client;
 const ecommerce: Ecommerce = client.ecommerce;
@@ -155,6 +164,7 @@ void crm;
 void content;
 void ideasResources;
 void insightsResources;
+void roadmapResources;
 void support;
 void commerce;
 void ecommerce;
@@ -926,6 +936,52 @@ async function typeChecks(): Promise<void> {
   const requiredInsightQuoteStart: number = insightResponse.quote_start;
   // @ts-expect-error contact_id may be null and must be narrowed
   const requiredInsightContactId: number = insightResponse.contact_id;
+  const boards: Boards = client.boards;
+  const boardListParams: BoardListParams = { page: 2, per_page: 20 };
+  const boardsPage: Promise<Page<Board>> = client.boards.list(boardListParams);
+  const boardsDefaultPage: Promise<Page<Board>> = client.boards.list();
+  const foundBoard: Promise<Board> = client.boards.find(3);
+  const foundBoardByString: Promise<Board> = client.boards.find("3");
+  const boardResponse: Board = {
+    id: 3,
+    name: "Feature requests",
+    extra: "kept",
+  };
+  const boardId: number = boardResponse.id;
+  const boardName: string = boardResponse.name;
+  const boardExtension: unknown = boardResponse.extra;
+  const roadmap: Roadmap = client.roadmap;
+  const roadmapStatus: RoadmapStatus = "planned";
+  const roadmapListParams: RoadmapListParams = {
+    board_id: 3,
+    status: roadmapStatus,
+    page: 2,
+    per_page: 20,
+  };
+  const roadmapPage: Promise<Page<RoadmapPost>> =
+    client.roadmap.list(roadmapListParams);
+  const roadmapDefaultPage: Promise<Page<RoadmapPost>> = client.roadmap.list();
+  const foundRoadmapPost: Promise<RoadmapPost> = client.roadmap.find(7);
+  const foundRoadmapPostByString: Promise<RoadmapPost> =
+    client.roadmap.find("7");
+  const roadmapPost: RoadmapPost = {
+    id: 7,
+    title: "Export filtered reports",
+    body_html: "<p>Download the selected rows.</p>",
+    board_id: 3,
+    status: roadmapStatus,
+    votes: 12,
+    published_at: "2026-12-20T10:00:00.000Z",
+    custom_server_field: "kept",
+  };
+  const roadmapPostId: number = roadmapPost.id;
+  const roadmapTitle: string = roadmapPost.title;
+  const roadmapBodyHtml: string = roadmapPost.body_html;
+  const roadmapBoardId: number = roadmapPost.board_id;
+  const roadmapPostStatus: RoadmapStatus = roadmapPost.status;
+  const roadmapVotes: number = roadmapPost.votes;
+  const roadmapPublishedAt: string = roadmapPost.published_at;
+  const roadmapPostExtension: unknown = roadmapPost.custom_server_field;
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -1134,6 +1190,32 @@ async function typeChecks(): Promise<void> {
   void requiredInsightIdeaId;
   void requiredInsightQuoteStart;
   void requiredInsightContactId;
+  void boards;
+  void boardListParams;
+  void boardsPage;
+  void boardsDefaultPage;
+  void foundBoard;
+  void foundBoardByString;
+  void boardResponse;
+  void boardId;
+  void boardName;
+  void boardExtension;
+  void roadmap;
+  void roadmapStatus;
+  void roadmapListParams;
+  void roadmapPage;
+  void roadmapDefaultPage;
+  void foundRoadmapPost;
+  void foundRoadmapPostByString;
+  void roadmapPost;
+  void roadmapPostId;
+  void roadmapTitle;
+  void roadmapBodyHtml;
+  void roadmapBoardId;
+  void roadmapPostStatus;
+  void roadmapVotes;
+  void roadmapPublishedAt;
+  void roadmapPostExtension;
   void newsItem;
   void store;
   void storeInput;
@@ -1492,6 +1574,20 @@ async function typeChecks(): Promise<void> {
   void client.insights.extraction(true);
   // @ts-expect-error insights.extraction requires a request ID
   void client.insights.extraction();
+  // @ts-expect-error boards.find requires a string or integer id
+  void client.boards.find(true);
+  // @ts-expect-error boards.list page must be a number
+  void client.boards.list({ page: "1" });
+  // @ts-expect-error boards.list per_page must be a number
+  void client.boards.list({ per_page: "20" });
+  // @ts-expect-error roadmap.find requires a string or integer post id
+  void client.roadmap.find(true);
+  // @ts-expect-error roadmap.list status is constrained
+  void client.roadmap.list({ status: "blocked" });
+  // @ts-expect-error roadmap.list board_id must be a number
+  void client.roadmap.list({ board_id: "3" });
+  // @ts-expect-error roadmap.list page must be a number
+  void client.roadmap.list({ page: "1" });
   // @ts-expect-error conversations.convertToTicket requires ticket_type_id
   void client.conversations.convertToTicket(42, {});
   // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id

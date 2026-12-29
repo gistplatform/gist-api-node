@@ -251,6 +251,16 @@ export type {
   InsightUpdateInput,
 } from "./bindings/insights.js";
 export type {
+  Board,
+  BoardListParams,
+  Boards,
+  Roadmap,
+  RoadmapListParams,
+  RoadmapPost,
+  RoadmapResources,
+  RoadmapStatus,
+} from "./bindings/roadmap.js";
+export type {
   ConversationConvertToTicketInput,
   SupportResources,
   Ticket,
