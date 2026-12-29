@@ -218,6 +218,7 @@ export type {
   IdeaIssueProvider,
   IdeaIssueProviderName,
   IdeaIssueSearchInput,
+  IdeaIssueSearchResult,
   IdeaIssues,
   IdeaIssuesResult,
   IdeaListParams,

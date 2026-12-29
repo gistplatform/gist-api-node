@@ -62,6 +62,7 @@ import {
   type IdeaIssueProvider,
   type IdeaIssueProviderName,
   type IdeaIssueSearchInput,
+  type IdeaIssueSearchResult,
   type IdeaIssues,
   type IdeaIssuesResult,
   type IdeaListParams,
@@ -678,7 +679,9 @@ async function typeChecks(): Promise<void> {
     provider: "app-27",
     query: "Export reports",
   };
-  const ideaIssueSearch: Promise<IdeaIssuesResult> =
+  const unavailableJira: IdeaIssuesResult = { issues: [], jira_destination: null };
+  void unavailableJira;
+  const ideaIssueSearch: Promise<IdeaIssueSearchResult> =
     client.ideaIssues.search(42, ideaIssueSearchInput);
   const ideaIssueCreateInput: IdeaIssueCreateInput = {
     title: "Export reports",
@@ -847,7 +850,13 @@ async function typeChecks(): Promise<void> {
   void ideaIssuesList;
   void ideaIssuesListByString;
   void ideaIssueSearchInput;
-  void ideaIssueSearch;
+  void ideaIssueSearch.then(({ issues }) => {
+    const externalId: string = issues[0].external_id;
+    // @ts-expect-error A provider match is not a Gist link.
+    const linkId: number = issues[0].id;
+    void externalId;
+    void linkId;
+  });
   void ideaIssueCreateInput;
   void createdIdeaIssue;
   void githubIssueCreate;

@@ -126,7 +126,20 @@ export interface IdeaIssuesResult {
   issues: IdeaIssue[];
   providers?: IdeaIssueProvider[];
   github_destination?: IdeaIssueGithubDestination;
-  jira_destination?: IdeaIssueJiraDestination;
+  jira_destination?: IdeaIssueJiraDestination | null;
+  [key: string]: unknown;
+}
+
+export interface IdeaIssueSearchResult {
+  issues: Array<{
+    external_id: string;
+    identifier: string;
+    title: string;
+    url: string;
+    state: string;
+    state_type: string;
+    [key: string]: unknown;
+  }>;
   [key: string]: unknown;
 }
 
@@ -159,7 +172,7 @@ export interface IdeaIssues {
   search(
     ideaId: string | number,
     attrs: IdeaIssueSearchInput,
-  ): Promise<IdeaIssuesResult>;
+  ): Promise<IdeaIssueSearchResult>;
   create(
     ideaId: string | number,
     attrs: IdeaIssueCreateInput,
@@ -285,7 +298,7 @@ export function createIdeasResources(transport: Transport): IdeasResources {
         "POST",
         path("ideas", validated, "issues", "search"),
         { body, expect: "issues" },
-      )) as IdeaIssuesResult;
+      )) as IdeaIssueSearchResult;
     },
     async create(ideaId, attrs) {
       const validated = requireId(ideaId, "idea_id");
