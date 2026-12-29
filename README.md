@@ -905,7 +905,7 @@ await client.insights.extract({
 // Retrieve the same request explicitly later with the same full workspace key
 const extraction = await client.insights.extraction("interview-42");
 if (extraction.status === "completed") {
-  console.log(extraction.candidates);
+  console.log("Candidate count", extraction.candidates?.length ?? 0);
 }
 ```
 
