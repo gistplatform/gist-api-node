@@ -54,11 +54,87 @@ export interface PostUpdateInput {
   [key: string]: unknown;
 }
 
+export interface PostPreview {
+  post: Post;
+  status: PostStatus;
+  idea_status: PostStatus;
+  audience: Record<string, unknown>;
+  names: unknown[];
+  image_alts: unknown[];
+  links: unknown[];
+  images: number;
+  review: string;
+  [key: string]: unknown;
+}
+
+export interface PostStatusPreview {
+  topic_id: number;
+  idea: PostStatus;
+  next_idea: PostStatus;
+  post: string | null;
+  next_post: string | null;
+  state: string | null;
+  live_title: string | null;
+  can_update_both: boolean;
+  notification: string;
+  review: string;
+  stops_release: boolean;
+  shared_release: boolean;
+  [key: string]: unknown;
+}
+
+export interface PostPreviewInput {
+  version: number;
+  status: PostStatus;
+  [key: string]: unknown;
+}
+
+export interface PostPublishInput {
+  version: number;
+  status: PostStatus;
+  review: string;
+  [key: string]: unknown;
+}
+
+export interface PostUnpublishInput {
+  version: number;
+  [key: string]: unknown;
+}
+
+export interface PostStatusPreviewInput {
+  version: number;
+  status: PostStatus;
+  update_both?: boolean;
+  [key: string]: unknown;
+}
+
+export interface PostChangeStatusInput {
+  version: number;
+  status: PostStatus;
+  update_both?: boolean;
+  review: string;
+  [key: string]: unknown;
+}
+
 export interface Posts {
   list(params?: PostListParams): Promise<Page<Post>>;
   find(id: string | number): Promise<Post>;
   create(attrs: PostCreateInput): Promise<Post>;
   update(id: string | number, attrs: PostUpdateInput): Promise<Post>;
+  preview(
+    id: string | number,
+    attrs: PostPreviewInput,
+  ): Promise<PostPreview>;
+  publish(id: string | number, attrs: PostPublishInput): Promise<Post>;
+  unpublish(id: string | number, attrs: PostUnpublishInput): Promise<Post>;
+  statusPreview(
+    id: string | number,
+    attrs: PostStatusPreviewInput,
+  ): Promise<PostStatusPreview>;
+  changeStatus(
+    id: string | number,
+    attrs: PostChangeStatusInput,
+  ): Promise<Post>;
 }
 
 export interface PostsResources {
@@ -94,6 +170,51 @@ export function createPostsResources(transport: Transport): PostsResources {
       const response = await transport.request(
         "PATCH",
         path("posts", validated),
+        { body: mergeAttributes(attrs), expect: "post" },
+      );
+      return unwrap(response, "post") as Post;
+    },
+    async preview(id, attrs) {
+      const validated = requireId(id);
+      const response = await transport.request(
+        "POST",
+        path("posts", validated, "preview"),
+        { body: mergeAttributes(attrs), expect: "preview" },
+      );
+      return unwrap(response, "preview") as PostPreview;
+    },
+    async publish(id, attrs) {
+      const validated = requireId(id);
+      const response = await transport.request(
+        "POST",
+        path("posts", validated, "publish"),
+        { body: mergeAttributes(attrs), expect: "post" },
+      );
+      return unwrap(response, "post") as Post;
+    },
+    async unpublish(id, attrs) {
+      const validated = requireId(id);
+      const response = await transport.request(
+        "POST",
+        path("posts", validated, "unpublish"),
+        { body: mergeAttributes(attrs), expect: "post" },
+      );
+      return unwrap(response, "post") as Post;
+    },
+    async statusPreview(id, attrs) {
+      const validated = requireId(id);
+      const response = await transport.request(
+        "POST",
+        path("posts", validated, "status_preview"),
+        { body: mergeAttributes(attrs), expect: "preview" },
+      );
+      return unwrap(response, "preview") as PostStatusPreview;
+    },
+    async changeStatus(id, attrs) {
+      const validated = requireId(id);
+      const response = await transport.request(
+        "POST",
+        path("posts", validated, "change_status"),
         { body: mergeAttributes(attrs), expect: "post" },
       );
       return unwrap(response, "post") as Post;

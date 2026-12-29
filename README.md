@@ -1,6 +1,6 @@
 # @gistplatform/gist-api
 
-The official Node.js server client for the [Gist API](https://developers.getgist.com/): contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, notes, deals and pipelines, help center articles and collections, article redirects, ideas, idea issue links, insights and transcript extraction, boards and the public roadmap, private posts and drafts, tickets, news, file uploads and ecommerce.
+The official Node.js server client for the [Gist API](https://developers.getgist.com/): contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, notes, deals and pipelines, help center articles and collections, article redirects, ideas, idea issue links, insights and transcript extraction, boards and the public roadmap, private posts, drafts and publication, tickets, news, file uploads and ecommerce.
 
 Node.js 22+ server client. It uses the built-in `node:http` and `node:https` modules, has zero runtime dependencies, ships strict TypeScript declarations, and provides both ESM `import` and CommonJS `require` entry points.
 
@@ -155,7 +155,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `ideaIssues` | Yes, with `read_ideas` for list/search, `write_ideas` for create/refresh/unlink and `publish_feedback` for update; `statusEvent` needs an OAuth token from the linked provider application's Gist grant with `write_ideas` (workspace API keys and other OAuth applications receive 403). A controlling link (`sync: true`) also needs `publish_feedback` for refresh, statusEvent and unlink. |
 | `insights` | Yes, with `read_insights` for list/find and `write_insights` for create/update; `insights.extract` and `insights.extraction` are API-key only (OAuth tokens receive 401) |
 | `boards`, `roadmap` | Yes, with the `read_ideas` scope or a workspace API key (read-only keys can read) |
-| `posts` | Yes, with `publish_feedback` for list/find/create/update; full workspace API keys only (read-only keys receive `403` even on GET) |
+| `posts` | Yes, with `publish_feedback` for list/find/create/update/preview/publish/unpublish/status preview/change; full workspace API keys only (read-only keys receive `403` even on GET) |
 | `client.tokenInfo` | Yes, with any valid token |
 | Everything else: `contacts.batchStatus`, `contacts.companies`, `contacts.addCompany`, `contacts.removeCompany`, `events.track`, subscription types, segments, forms, campaigns, companies, company properties, contact notes, company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items and ecommerce | No: API key only |
 
@@ -952,6 +952,8 @@ await client.roadmap.find(7);
 ## Posts
 
 ```js
+import { createInterface } from "node:readline/promises";
+
 // List private posts with optional state, idea_id and paging
 const posts = await client.posts.list({
   state: "draft",
@@ -980,9 +982,72 @@ await client.posts.update(7, {
   assignee_id: null,
   version: 1,
 });
+
+// Preview a publication first. Preview writes nothing and returns the draft
+// snapshot and caller-owned review to inspect before asking for approval.
+const publishPreview = await client.posts.preview(7, {
+  version: 2,
+  status: "planned",
+});
+console.log(
+  publishPreview.review,
+  publishPreview.post.draft,
+  publishPreview.audience,
+  publishPreview.links,
+);
+
+const prompt = createInterface({ input: process.stdin, output: process.stdout });
+try {
+  // Require separate explicit human approval before publishing; never infer it.
+  const publishAnswer = await prompt.question("Publish post 7 with this preview? [y/N] ");
+  if (publishAnswer.trim().toLowerCase() === "y") {
+    await client.posts.publish(7, {
+      version: 2,
+      status: "planned",
+      review: publishPreview.review,
+    });
+  }
+
+  // Preview a status change for a different published post; false is preserved.
+  const statusPreviewResult = await client.posts.statusPreview(8, {
+    version: 4,
+    status: "planned",
+    update_both: false,
+  });
+  console.log(
+    statusPreviewResult.review,
+    statusPreviewResult.next_post,
+    statusPreviewResult.stops_release,
+  );
+
+  const statusAnswer = await prompt.question("Apply this status change? [y/N] ");
+  if (statusAnswer.trim().toLowerCase() === "y") {
+    await client.posts.changeStatus(8, {
+      version: 4,
+      status: "planned",
+      update_both: false,
+      review: statusPreviewResult.review,
+    });
+  }
+} finally {
+  prompt.close();
+}
+
+// Unpublish is an independent versioned action with its own explicit approval.
+const unpublishPrompt = createInterface({ input: process.stdin, output: process.stdout });
+try {
+  const unpublishAnswer = await unpublishPrompt.question(
+    "Unpublish post 9 at version 6? [y/N] ",
+  );
+  if (unpublishAnswer.trim().toLowerCase() === "y") {
+    await client.posts.unpublish(9, { version: 6 });
+  }
+} finally {
+  unpublishPrompt.close();
+}
 ```
 
-`posts.list`, `posts.find`, `posts.create` and `posts.update` require the `publish_feedback` OAuth scope or a full workspace API key; read-only keys are denied even on GET (`403`, with `Feedback access denied` for reads and `This API key is read only` for writes). The API needs Feedback availability and a ready portal; otherwise, and for an unavailable or hidden workspace, it returns `404 NotFoundError` (`Couldn't find Post`). `posts.list` returns a `Page` of private posts with `total_count` on the wire; `state` (`draft`, `published` or `unpublished`), `idea_id` and paging filters are preserved in page links and `nextPage()`/`autoPagingIter()` fetch lazily without prefetch. `posts.find` unwraps the private post envelope and preserves separate `draft` and `live` objects (`live` is `null` until published), `state`, `version`, `status`, `votes` and unknown server fields for draft or published states. `posts.create` sends only `idea_id` in a flat JSON body and returns a new draft; creating another post for the same idea raises plain `ApiError` with status `409` (`code: "not_valid"`, field `post`, message `Feedback changed or already exists`) and never updates the existing post. `posts.update` sends the complete flat draft with `title`, `body_html`, `board_id`, `assignee_id` and integer `version`; explicit `null` clears `board_id` or `assignee_id` and is preserved in the JSON body, a stale version raises `409`, and server validation returns `422`. The client rejects missing, blank, `.` and `..` path IDs locally before any request, percent-encodes path segments once, follows the shared GET retry rules for reads, and never retries writes after an uncertain delivery, read timeout, reset or 5xx (only 429 and pre-connection retries apply). Publication actions are not exposed yet.
+`posts.list`, `posts.find`, `posts.create`, `posts.update`, `posts.preview`, `posts.publish`, `posts.unpublish`, `posts.statusPreview` and `posts.changeStatus` require the `publish_feedback` OAuth scope or a full workspace API key; read-only keys are denied even on GET (`403`, with `Feedback access denied` for reads and `This API key is read only` for writes). The API needs Feedback availability and a ready portal; otherwise, and for an unavailable or hidden workspace, it returns `404 NotFoundError` (`Couldn't find Post`). `posts.list` returns a `Page` of private posts with `total_count` on the wire; `state` (`draft`, `published` or `unpublished`), `idea_id` and paging filters are preserved in page links and `nextPage()`/`autoPagingIter()` fetch lazily without prefetch. `posts.find` unwraps the private post envelope and preserves separate `draft` and `live` objects (`live` is `null` until published), `state`, `version`, `status`, `votes` and unknown server fields for draft or published states. `posts.create` sends only `idea_id` in a flat JSON body and returns a new draft; creating another post for the same idea raises plain `ApiError` with status `409` (`code: "not_valid"`, field `post`, message `Feedback changed or already exists`) and never updates the existing post. `posts.update` sends the complete flat draft with `title`, `body_html`, `board_id`, `assignee_id` and integer `version`; explicit `null` clears `board_id` or `assignee_id` and is preserved in the JSON body, a stale version raises `409`, and server validation returns `422`. `posts.preview` sends only integer `version` and `status`, writes nothing, and unwraps the `preview` envelope with `post`, `status`, `idea_status`, `audience`, `names`, `image_alts`, `links`, `images` and caller-owned `review`, preserving unknown server fields. `posts.publish` sends integer `version`, `status` and the explicit `review` from the matching approved preview; a stale or mismatched review or version raises plain `ApiError` with status `409` (`code: "not_valid"`, field `post`) and never refreshes the preview or writes, and success returns the published `post` envelope with `live` copied from the reviewed draft and the incremented `version`. `posts.unpublish` is an independent action that sends only integer `version` and returns the `post` envelope with state `unpublished`; a stale version or non-published post raises `409`. `posts.statusPreview` sends integer `version`, `status` and optional strict boolean `update_both` (explicit `false` is preserved), writes nothing, and unwraps the `preview` envelope with `topic_id`, `idea`, `next_idea`, `post`, `next_post`, `state`, `live_title`, `can_update_both`, `notification`, `review`, `stops_release` and `shared_release`. `posts.changeStatus` sends the same `version`, `status` and `update_both` with the explicit `review` from the matching status preview; stale or mismatched reviews or versions and `update_both` conflicts raise `409` without refreshing the preview, and success returns the updated `post` envelope. The client adds no local business validation and never infers approval, review, version, status or `update_both`. It rejects missing, blank, `.` and `..` path IDs locally before any request, percent-encodes path segments once, follows the shared GET retry rules for reads, and never retries any write—including preview, publish, unpublish, status preview and change status—after an uncertain delivery, read timeout, reset or 5xx (only 429 and pre-connection retries apply).
 
 ## Tickets
 
@@ -1413,7 +1478,7 @@ The package ships strict TypeScript declarations and dual ESM/CommonJS builds:
 - `import { GistClient } from "@gistplatform/gist-api"` loads the ESM build with its `.d.ts`.
 - `require("@gistplatform/gist-api")` loads the CommonJS build with its `.d.ts`.
 - Both entry points expose the same named runtime exports: `GistClient`, `Page`, `GistError`, `ConnectionError`, `ApiError`, `BadRequestError`, `AuthenticationError`, `PermissionError`, `NotFoundError`, `UnprocessableEntityError`, `RateLimitError`, `ServerError` and `DEFAULT_BASE_URL`.
-- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationConvertToTicketInput`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Idea`, `IdeaCreateInput`, `IdeaUpdateInput`, `IdeaIssue`, `IdeaIssueCreateInput`, `IdeaIssueSearchInput`, `IdeaIssueSearchResult`, `IdeaIssueUpdateInput`, `IdeaIssueStatusEventInput`, `IdeaIssueStatusEventResult`, `IdeaIssueUnlinkInput`, `IdeaIssueProvider`, `IdeaIssueGithubDestination`, `IdeaIssueJiraDestination`, `IdeaIssueProviderName`, `IdeaIssueExternalProvider`, `IdeaIssuesResult`, `IdeaIssues`, `IdeaStatus`, `IdeaStatusPreview`, `IdeaStatusPreviewInput`, `IdeaChangeStatusInput`, `IdeaListParams`, `Ideas`, `Insight`, `InsightCreateInput`, `InsightExtractInput`, `InsightExtraction`, `InsightExtractionCandidate`, `InsightExtractionMessage`, `InsightExtractionMessageRole`, `InsightExtractionStatus`, `InsightUpdateInput`, `InsightListParams`, `InsightOrigin`, `InsightKind`, `Insights`, `InsightsResources`, `Post`, `PostContent`, `PostCreateInput`, `PostListParams`, `PostState`, `PostStatus`, `PostUpdateInput`, `Posts`, `PostsResources`, `Board`, `BoardListParams`, `Boards`, `Roadmap`, `RoadmapListParams`, `RoadmapPost`, `RoadmapResources`, `RoadmapStatus`, `Ticket`, `TicketActorFrom`, `TicketAddNoteInput`, `TicketAssigneeType`, `TicketAssignInput`, `TicketChangeStatusInput`, `TicketContactIdentifier`, `TicketCreateInput`, `TicketDeleteInput`, `TicketFilterQuery`, `TicketLinkInput`, `TicketMessage`, `TicketMessageAuthor`, `TicketMessageFrom`, `TicketMessageInput`, `TicketMessagesParams`, `TicketShareInput`, `TicketStatus`, `TicketType`, `TicketState`, `TicketsListParams`, `TicketsSearchParams`, `TicketUnlinkInput`, `TicketUpdateInput`, `TicketWriteFields`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
+- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationConvertToTicketInput`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Idea`, `IdeaCreateInput`, `IdeaUpdateInput`, `IdeaIssue`, `IdeaIssueCreateInput`, `IdeaIssueSearchInput`, `IdeaIssueSearchResult`, `IdeaIssueUpdateInput`, `IdeaIssueStatusEventInput`, `IdeaIssueStatusEventResult`, `IdeaIssueUnlinkInput`, `IdeaIssueProvider`, `IdeaIssueGithubDestination`, `IdeaIssueJiraDestination`, `IdeaIssueProviderName`, `IdeaIssueExternalProvider`, `IdeaIssuesResult`, `IdeaIssues`, `IdeaStatus`, `IdeaStatusPreview`, `IdeaStatusPreviewInput`, `IdeaChangeStatusInput`, `IdeaListParams`, `Ideas`, `Insight`, `InsightCreateInput`, `InsightExtractInput`, `InsightExtraction`, `InsightExtractionCandidate`, `InsightExtractionMessage`, `InsightExtractionMessageRole`, `InsightExtractionStatus`, `InsightUpdateInput`, `InsightListParams`, `InsightOrigin`, `InsightKind`, `Insights`, `InsightsResources`, `Post`, `PostChangeStatusInput`, `PostContent`, `PostCreateInput`, `PostListParams`, `PostPreview`, `PostPreviewInput`, `PostPublishInput`, `PostState`, `PostStatus`, `PostStatusPreview`, `PostStatusPreviewInput`, `PostUnpublishInput`, `PostUpdateInput`, `Posts`, `PostsResources`, `Board`, `BoardListParams`, `Boards`, `Roadmap`, `RoadmapListParams`, `RoadmapPost`, `RoadmapResources`, `RoadmapStatus`, `Ticket`, `TicketActorFrom`, `TicketAddNoteInput`, `TicketAssigneeType`, `TicketAssignInput`, `TicketChangeStatusInput`, `TicketContactIdentifier`, `TicketCreateInput`, `TicketDeleteInput`, `TicketFilterQuery`, `TicketLinkInput`, `TicketMessage`, `TicketMessageAuthor`, `TicketMessageFrom`, `TicketMessageInput`, `TicketMessagesParams`, `TicketShareInput`, `TicketStatus`, `TicketType`, `TicketState`, `TicketsListParams`, `TicketsSearchParams`, `TicketUnlinkInput`, `TicketUpdateInput`, `TicketWriteFields`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
 
 ```ts
 import {
@@ -1457,7 +1522,7 @@ npm pack --dry-run --ignore-scripts
 
 `npm run verify` runs strict TypeScript typechecking, builds ESM and CommonJS output, runs the offline parity check, and verifies packed consumers. The consumer verifier packs a tarball with lifecycle scripts disabled, checks the published file allowlist and package metadata, installs it offline twice with scripts disabled in isolated ESM and CommonJS consumer projects, runs their runtime fixtures and strict TypeScript fixtures, and confirms the package has no runtime dependencies and that both module formats expose the same named API with correct error class identity within each format.
 
-`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (183 operations and 548 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
+`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (188 operations and 558 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
 
 The live smoke script (`npm run smoke`) is a manual check only and is never run by tests or CI. It writes live data across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records the API cannot delete), so run it only against an authorized test workspace:
 

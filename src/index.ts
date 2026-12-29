@@ -262,13 +262,20 @@ export type {
 } from "./bindings/roadmap.js";
 export type {
   Post,
+  PostChangeStatusInput,
   PostContent,
   PostCreateInput,
   PostListParams,
+  PostPreview,
+  PostPreviewInput,
+  PostPublishInput,
   Posts,
   PostsResources,
   PostState,
   PostStatus,
+  PostStatusPreview,
+  PostStatusPreviewInput,
+  PostUnpublishInput,
   PostUpdateInput,
 } from "./bindings/posts.js";
 export type {

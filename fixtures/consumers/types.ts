@@ -98,13 +98,20 @@ import {
   type NotesResource,
   type PeopleResources,
   type Post,
+  type PostChangeStatusInput,
   type PostContent,
   type PostCreateInput,
   type PostListParams,
+  type PostPreview,
+  type PostPreviewInput,
+  type PostPublishInput,
   type Posts,
   type PostsResources,
   type PostState,
   type PostStatus,
+  type PostStatusPreview,
+  type PostStatusPreviewInput,
+  type PostUnpublishInput,
   type PostUpdateInput,
   type Roadmap,
   type RoadmapListParams,
@@ -1047,6 +1054,46 @@ async function typeChecks(): Promise<void> {
     "7",
     postUpdateInput,
   );
+  const postPreviewInput: PostPreviewInput = {
+    version: 2,
+    status: "planned",
+  };
+  const postPreview: Promise<PostPreview> = client.posts.preview(
+    7,
+    postPreviewInput,
+  );
+  const postPublishInput: PostPublishInput = {
+    version: 2,
+    status: "planned",
+    review: "post-review-token-7",
+  };
+  const publishedPost: Promise<Post> = client.posts.publish(7, postPublishInput);
+  const postUnpublishInput: PostUnpublishInput = { version: 4 };
+  const unpublishedPost: Promise<Post> = client.posts.unpublish(
+    8,
+    postUnpublishInput,
+  );
+  const postStatusPreviewInput: PostStatusPreviewInput = {
+    version: 4,
+    status: "planned",
+    update_both: false,
+  };
+  const postStatusPreview: Promise<PostStatusPreview> =
+    client.posts.statusPreview(8, postStatusPreviewInput);
+  const postChangeStatusInput: PostChangeStatusInput = {
+    version: 4,
+    status: "planned",
+    update_both: false,
+    review: "status-review-token-8",
+  };
+  const changedPost: Promise<Post> = client.posts.changeStatus(
+    8,
+    postChangeStatusInput,
+  );
+  const postPreviewResult: PostPreview = await postPreview;
+  const postPreviewReview: string = postPreviewResult.review;
+  const postStatusPreviewResult: PostStatusPreview = await postStatusPreview;
+  const postStatusPreviewReview: string = postStatusPreviewResult.review;
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -1305,6 +1352,20 @@ async function typeChecks(): Promise<void> {
   void postUpdateInput;
   void updatedPost;
   void updatedPostByString;
+  void postPreviewInput;
+  void postPreview;
+  void postPublishInput;
+  void publishedPost;
+  void postUnpublishInput;
+  void unpublishedPost;
+  void postStatusPreviewInput;
+  void postStatusPreview;
+  void postChangeStatusInput;
+  void changedPost;
+  void postPreviewResult;
+  void postPreviewReview;
+  void postStatusPreviewResult;
+  void postStatusPreviewReview;
   void newsItem;
   void store;
   void storeInput;
@@ -1709,6 +1770,72 @@ async function typeChecks(): Promise<void> {
   void client.posts.update(7, { ...postUpdateInput, assignee_id: "5" });
   // @ts-expect-error posts.update version must be a number
   void client.posts.update(7, { ...postUpdateInput, version: "2" });
+  // @ts-expect-error posts.preview requires a string or integer id
+  void client.posts.preview(true, postPreviewInput);
+  // @ts-expect-error posts.preview requires attributes
+  void client.posts.preview(7);
+  // @ts-expect-error posts.preview attributes must be an object
+  void client.posts.preview(7, "bad");
+  // @ts-expect-error posts.preview requires version
+  void client.posts.preview(7, { status: "planned" });
+  // @ts-expect-error posts.preview version must be a number
+  void client.posts.preview(7, { ...postPreviewInput, version: "2" });
+  // @ts-expect-error posts.preview status is constrained
+  void client.posts.preview(7, { ...postPreviewInput, status: "blocked" });
+  // @ts-expect-error posts.publish requires a string or integer id
+  void client.posts.publish(true, postPublishInput);
+  // @ts-expect-error posts.publish requires attributes
+  void client.posts.publish(7);
+  // @ts-expect-error posts.publish attributes must be an object
+  void client.posts.publish(7, "bad");
+  // @ts-expect-error posts.publish requires review
+  void client.posts.publish(7, { version: 2, status: "planned" });
+  // @ts-expect-error posts.publish review must be a string
+  void client.posts.publish(7, { ...postPublishInput, review: 1 });
+  // @ts-expect-error posts.publish version must be a number
+  void client.posts.publish(7, { ...postPublishInput, version: "2" });
+  // @ts-expect-error posts.publish status is constrained
+  void client.posts.publish(7, { ...postPublishInput, status: "blocked" });
+  // @ts-expect-error posts.unpublish requires a string or integer id
+  void client.posts.unpublish(true, postUnpublishInput);
+  // @ts-expect-error posts.unpublish requires attributes
+  void client.posts.unpublish(8);
+  // @ts-expect-error posts.unpublish attributes must be an object
+  void client.posts.unpublish(8, "bad");
+  // @ts-expect-error posts.unpublish requires version
+  void client.posts.unpublish(8, {});
+  // @ts-expect-error posts.unpublish version must be a number
+  void client.posts.unpublish(8, { version: "4" });
+  // @ts-expect-error posts.statusPreview requires a string or integer id
+  void client.posts.statusPreview(true, postStatusPreviewInput);
+  // @ts-expect-error posts.statusPreview requires attributes
+  void client.posts.statusPreview(8);
+  // @ts-expect-error posts.statusPreview attributes must be an object
+  void client.posts.statusPreview(8, "bad");
+  // @ts-expect-error posts.statusPreview requires version
+  void client.posts.statusPreview(8, { status: "planned" });
+  // @ts-expect-error posts.statusPreview requires status
+  void client.posts.statusPreview(8, { version: 4 });
+  // @ts-expect-error posts.statusPreview status is constrained
+  void client.posts.statusPreview(8, { ...postStatusPreviewInput, status: "blocked" });
+  // @ts-expect-error posts.statusPreview update_both must be boolean
+  void client.posts.statusPreview(8, { ...postStatusPreviewInput, update_both: "no" });
+  // @ts-expect-error posts.changeStatus requires a string or integer id
+  void client.posts.changeStatus(true, postChangeStatusInput);
+  // @ts-expect-error posts.changeStatus requires attributes
+  void client.posts.changeStatus(8);
+  // @ts-expect-error posts.changeStatus attributes must be an object
+  void client.posts.changeStatus(8, "bad");
+  // @ts-expect-error posts.changeStatus requires version
+  void client.posts.changeStatus(8, { status: "planned", review: "review" });
+  // @ts-expect-error posts.changeStatus requires review
+  void client.posts.changeStatus(8, { version: 4, status: "planned" });
+  // @ts-expect-error posts.changeStatus review must be a string
+  void client.posts.changeStatus(8, { ...postChangeStatusInput, review: 1 });
+  // @ts-expect-error posts.changeStatus status is constrained
+  void client.posts.changeStatus(8, { ...postChangeStatusInput, status: "blocked" });
+  // @ts-expect-error posts.changeStatus update_both must be boolean
+  void client.posts.changeStatus(8, { ...postChangeStatusInput, update_both: "no" });
   // @ts-expect-error conversations.convertToTicket requires ticket_type_id
   void client.conversations.convertToTicket(42, {});
   // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id

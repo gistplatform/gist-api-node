@@ -70,6 +70,48 @@ const livePost = {
   },
   votes: 8,
 };
+const publishedPost = {
+  ...draftPost,
+  state: "published",
+  version: 3,
+  live: { ...draftPost.draft },
+};
+const unpublishedPost = {
+  ...livePost,
+  state: "unpublished",
+  version: 5,
+};
+const postPreview = {
+  post: draftPost,
+  status: "planned",
+  idea_status: "open",
+  audience: {
+    news_center_id: null,
+    ideas_on: true,
+    roadmap_on: true,
+    show_considering: false,
+    site_live: false,
+  },
+  names: [],
+  image_alts: [],
+  links: [],
+  images: 0,
+  review: "post-review-token-7",
+};
+const statusPreview = {
+  topic_id: 57,
+  idea: "planned",
+  next_idea: "planned",
+  post: "in_progress",
+  next_post: "planned",
+  state: "published",
+  live_title: "Scheduled exports",
+  can_update_both: true,
+  notification: "followers",
+  review: "status-review-token-8",
+  stops_release: false,
+  shared_release: false,
+};
 const invalid = {
   errors: [{ code: "invalid_record", message: "Invalid Feedback parameters" }],
 };
@@ -1148,5 +1190,1745 @@ test("posts paging keeps next links on the configured base URL, stops repeated l
     break;
   }
   assert.equal(mock.requests.length, beforeCancel + 1);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-417 posts.preview previews the versioned status and unwraps the review without publishing [op:posts.preview]", async (t) => {
+  const mock = createMockHttp(t);
+  const path = "/posts/7/preview";
+  const payload = { version: 2, status: "planned" };
+  mock.on("POST", path, {
+    status: 200,
+    body: { preview: postPreview, extra: "ignored" },
+  });
+  const attrs = { version: 2, status: "planned" };
+
+  const result = await makeClient().posts.preview(7, attrs);
+
+  assert.deepEqual(result, postPreview);
+  assert.equal(result.review, "post-review-token-7");
+  assert.deepEqual(result.post, draftPost);
+  assert.equal(result.status, "planned");
+  assert.equal(result.idea_status, "open");
+  assert.equal(Object.hasOwn(result, "extra"), false);
+  assert.deepEqual(attrs, payload);
+  assert.equal(mock.requests.length, 1);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, path);
+  assert.equal(request.url, "https://api.getgist.com/posts/7/preview");
+  assert.equal(request.url.includes("?"), false);
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers.accept, "application/json");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+  assert.equal(
+    mock.requests.filter((entry) => ["GET", "PATCH"].includes(entry.method))
+      .length,
+    0,
+  );
+  assert.equal(
+    mock.requests.filter((entry) =>
+      /\/posts\/[^/]+\/(publish|unpublish|status_preview|change_status)/.test(
+        entry.path,
+      ),
+    ).length,
+    0,
+  );
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-418 posts.preview validates preview inputs, encodes path ids, enforces permissions and applies write retry rules", async (t) => {
+  const mock = createMockHttp(t);
+  const token = "tok";
+  const readonlyToken = "sk-gist-read-only";
+  const oauthToken = "oauth-no-publish";
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const readonly = new GistClient({ accessToken: readonlyToken });
+  const oauth = new GistClient({ accessToken: oauthToken });
+  const pauses = [];
+  const retrying = new GistClient({
+    accessToken: token,
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const client = makeClient();
+  const encodedPath = "/posts/p%2F1%20%2B%40%2Ev1/preview";
+  const previewBody = { version: 2, status: "planned" };
+  const invalidBodies = [
+    { status: "planned" },
+    { version: "2", status: "planned" },
+    { version: 2, status: "planned", review: "post-review-token-7" },
+    { version: 2, status: "blocked" },
+  ];
+  const staleBody = { version: 1, status: "planned" };
+  const permissionBody = { version: 5, status: "planned" };
+  const retryBody = { version: 6, status: "planned" };
+  const failBody = { version: 7, status: "planned" };
+  const timeoutBody = { version: 8, status: "planned" };
+  const errors = [];
+  mock.on("POST", encodedPath, { status: 422, body: invalid });
+  mock.on("POST", "/posts/7/preview", [
+    ...invalidBodies.map(() => ({ status: 422, body: invalid })),
+    { status: 409, body: conflict },
+    { status: 403, body: readOnlyError },
+    { status: 403, body: forbidden },
+    { status: 429, body: rateLimit },
+    { status: 200, body: { preview: postPreview } },
+    { status: 503, body: unavailable },
+    { fail: timeout, phase: "request" },
+  ]);
+  mock.on("POST", "/posts/99/preview", { status: 404, body: missing });
+
+  for (const [invalidId, ErrorClass, message] of [
+    [null, TypeError, "id is required"],
+    [undefined, TypeError, "id is required"],
+    ["", RangeError, "id is required"],
+    [" ", RangeError, "id is required"],
+    [".", RangeError, "id is invalid"],
+    ["..", RangeError, "id is invalid"],
+  ]) {
+    await rejectsWith(
+      () => client.posts.preview(invalidId, previewBody),
+      ErrorClass,
+      message,
+    );
+  }
+  await rejectsWith(
+    () => client.posts.preview(7, "bad"),
+    TypeError,
+    "attributes must be an object",
+  );
+  assert.equal(mock.requests.length, 0);
+
+  await rejectsWith(
+    () => client.posts.preview("p/1 +@.v1", previewBody),
+    UnprocessableEntityError,
+    "Invalid Feedback parameters",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "invalid_record");
+    },
+  );
+  for (const payload of invalidBodies) {
+    const original = { ...payload };
+    await rejectsWith(
+      () => client.posts.preview(7, payload),
+      UnprocessableEntityError,
+      "Invalid Feedback parameters",
+      (error) => {
+        errors.push(error);
+        assert.equal(error.status, 422);
+        assert.equal(error.code, "invalid_record");
+      },
+    );
+    assert.deepEqual(payload, original);
+  }
+  await assert.rejects(
+    () => retrying.posts.preview(7, staleBody),
+    (error) => {
+      errors.push(error);
+      assert.equal(error.constructor, ApiError);
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "not_valid");
+      assert.equal(error.message, "Feedback changed or already exists");
+      assert.deepEqual(error.errors, conflict.errors);
+      return true;
+    },
+  );
+  await rejectsWith(
+    () => client.posts.preview(99, previewBody),
+    NotFoundError,
+    "Couldn't find Post",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 404);
+      assert.equal(error.code, "not_found");
+    },
+  );
+  await rejectsWith(
+    () => readonly.posts.preview(7, permissionBody),
+    PermissionError,
+    "This API key is read only",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+  await rejectsWith(
+    () => oauth.posts.preview(7, permissionBody),
+    PermissionError,
+    "Feedback access denied",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+  assert.deepEqual(await retrying.posts.preview(7, retryBody), postPreview);
+  await rejectsWith(
+    () => retrying.posts.preview(7, failBody),
+    ServerError,
+    "Unavailable",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 503);
+    },
+  );
+  await assert.rejects(
+    () => retrying.posts.preview(7, timeoutBody),
+    (error) => {
+      errors.push(error);
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+
+  for (const instance of [client, readonly, oauth, retrying]) {
+    for (const credential of [token, readonlyToken, oauthToken]) {
+      assert.equal(inspect(instance).includes(credential), false);
+      assert.equal(inspect(instance.posts).includes(credential), false);
+    }
+  }
+  for (const error of errors) {
+    for (const text of [
+      String(error),
+      error.message,
+      error.stack ?? "",
+      inspect(error, { depth: null, showHidden: true }),
+    ]) {
+      assert.equal(text.includes(token), false);
+      assert.equal(text.includes(readonlyToken), false);
+      assert.equal(text.includes(oauthToken), false);
+    }
+  }
+
+  assert.equal(mock.requests.length, 13);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path]),
+    [
+      ["POST", encodedPath],
+      ["POST", "/posts/7/preview"],
+      ["POST", "/posts/7/preview"],
+      ["POST", "/posts/7/preview"],
+      ["POST", "/posts/7/preview"],
+      ["POST", "/posts/7/preview"],
+      ["POST", "/posts/99/preview"],
+      ["POST", "/posts/7/preview"],
+      ["POST", "/posts/7/preview"],
+      ["POST", "/posts/7/preview"],
+      ["POST", "/posts/7/preview"],
+      ["POST", "/posts/7/preview"],
+      ["POST", "/posts/7/preview"],
+    ],
+  );
+  assert.deepEqual(
+    mock.requests.map((request) => request.headers.authorization),
+    [
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${readonlyToken}`,
+      `Bearer ${oauthToken}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+    ],
+  );
+  assert.deepEqual(
+    mock.requests.map((request) => request.text()),
+    [
+      JSON.stringify(previewBody),
+      ...invalidBodies.map((payload) => JSON.stringify(payload)),
+      JSON.stringify(staleBody),
+      JSON.stringify(previewBody),
+      JSON.stringify(permissionBody),
+      JSON.stringify(permissionBody),
+      JSON.stringify(retryBody),
+      JSON.stringify(retryBody),
+      JSON.stringify(failBody),
+      JSON.stringify(timeoutBody),
+    ],
+  );
+  for (const request of mock.requests) {
+    assert.equal(request.headers["content-type"], "application/json");
+    assert.equal(request.url.includes("?"), false);
+    assert.equal(
+      /\/posts\/[^/]+\/(publish|unpublish|status_preview|change_status)/.test(
+        request.path,
+      ),
+      false,
+    );
+  }
+  assert.equal(
+    mock.requests.filter((entry) => ["GET", "PATCH"].includes(entry.method))
+      .length,
+    0,
+  );
+  assert.deepEqual(pauses, [1]);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-419 posts.publish publishes the reviewed version and unwraps the published post envelope [op:posts.publish]", async (t) => {
+  const mock = createMockHttp(t);
+  const path = "/posts/7/publish";
+  const payload = {
+    version: 2,
+    status: "planned",
+    review: "post-review-token-7",
+  };
+  mock.on("POST", path, {
+    status: 200,
+    body: { post: publishedPost, extra: "ignored" },
+  });
+  const attrs = { ...payload };
+
+  const result = await makeClient().posts.publish(7, attrs);
+
+  assert.deepEqual(result, publishedPost);
+  assert.equal(result.state, "published");
+  assert.equal(result.version, 3);
+  assert.equal(result.status, "planned");
+  assert.deepEqual(result.live, draftPost.draft);
+  assert.equal(Object.hasOwn(result, "extra"), false);
+  assert.deepEqual(attrs, payload);
+  assert.equal(mock.requests.length, 1);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, path);
+  assert.equal(request.url, "https://api.getgist.com/posts/7/publish");
+  assert.equal(request.url.includes("?"), false);
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers.accept, "application/json");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+  assert.equal(
+    mock.requests.filter((entry) => ["GET", "PATCH"].includes(entry.method))
+      .length,
+    0,
+  );
+  assert.equal(
+    mock.requests.filter((entry) =>
+      /\/posts\/[^/]+\/(preview|unpublish|status_preview|change_status)/.test(
+        entry.path,
+      ),
+    ).length,
+    0,
+  );
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-420 posts.publish rejects stale or mismatched reviews and versions, validates inputs, enforces permissions and applies write retry rules", async (t) => {
+  const mock = createMockHttp(t);
+  const token = "tok";
+  const readonlyToken = "sk-gist-read-only";
+  const oauthToken = "oauth-no-publish";
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const readonly = new GistClient({ accessToken: readonlyToken });
+  const oauth = new GistClient({ accessToken: oauthToken });
+  const pauses = [];
+  const retrying = new GistClient({
+    accessToken: token,
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const client = makeClient();
+  const encodedPath = "/posts/p%2F1%20%2B%40%2Ev1/publish";
+  const publishBody = {
+    version: 2,
+    status: "planned",
+    review: "post-review-token-7",
+  };
+  const invalidBodies = [
+    { version: 2, status: "planned" },
+    { version: 2, status: "planned", review: "   " },
+    {
+      version: 2,
+      status: "planned",
+      review: "post-review-token-7",
+      extra: true,
+    },
+    { version: "2", status: "planned", review: "post-review-token-7" },
+    { version: 2, status: "blocked", review: "post-review-token-7" },
+  ];
+  const staleReviewBody = {
+    version: 2,
+    status: "planned",
+    review: "stale-review",
+  };
+  const staleVersionBody = {
+    version: 1,
+    status: "planned",
+    review: "post-review-token-7",
+  };
+  const mismatchBody = {
+    version: 2,
+    status: "in_progress",
+    review: "post-review-token-7",
+  };
+  const permissionBody = {
+    version: 5,
+    status: "planned",
+    review: "post-review-token-7",
+  };
+  const retryBody = {
+    version: 6,
+    status: "planned",
+    review: "post-review-token-7",
+  };
+  const failBody = {
+    version: 7,
+    status: "planned",
+    review: "post-review-token-7",
+  };
+  const timeoutBody = {
+    version: 8,
+    status: "planned",
+    review: "post-review-token-7",
+  };
+  const errors = [];
+  mock.on("POST", encodedPath, { status: 422, body: invalid });
+  mock.on("POST", "/posts/7/publish", [
+    ...invalidBodies.map(() => ({ status: 422, body: invalid })),
+    { status: 409, body: conflict },
+    { status: 409, body: conflict },
+    { status: 409, body: conflict },
+    { status: 403, body: readOnlyError },
+    { status: 403, body: forbidden },
+    { status: 429, body: rateLimit },
+    { status: 200, body: { post: publishedPost } },
+    { status: 503, body: unavailable },
+    { fail: timeout, phase: "request" },
+  ]);
+  mock.on("POST", "/posts/99/publish", { status: 404, body: missing });
+
+  for (const [invalidId, ErrorClass, message] of [
+    [null, TypeError, "id is required"],
+    [undefined, TypeError, "id is required"],
+    ["", RangeError, "id is required"],
+    [" ", RangeError, "id is required"],
+    [".", RangeError, "id is invalid"],
+    ["..", RangeError, "id is invalid"],
+  ]) {
+    await rejectsWith(
+      () => client.posts.publish(invalidId, publishBody),
+      ErrorClass,
+      message,
+    );
+  }
+  await rejectsWith(
+    () => client.posts.publish(7, "bad"),
+    TypeError,
+    "attributes must be an object",
+  );
+  assert.equal(mock.requests.length, 0);
+
+  await rejectsWith(
+    () => client.posts.publish("p/1 +@.v1", publishBody),
+    UnprocessableEntityError,
+    "Invalid Feedback parameters",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "invalid_record");
+    },
+  );
+  for (const payload of invalidBodies) {
+    const original = { ...payload };
+    await rejectsWith(
+      () => client.posts.publish(7, payload),
+      UnprocessableEntityError,
+      "Invalid Feedback parameters",
+      (error) => {
+        errors.push(error);
+        assert.equal(error.status, 422);
+        assert.equal(error.code, "invalid_record");
+      },
+    );
+    assert.deepEqual(payload, original);
+  }
+  for (const payload of [
+    staleReviewBody,
+    staleVersionBody,
+    mismatchBody,
+  ]) {
+    await assert.rejects(
+      () => retrying.posts.publish(7, payload),
+      (error) => {
+        errors.push(error);
+        assert.equal(error.constructor, ApiError);
+        assert.ok(error instanceof ApiError);
+        assert.equal(error.status, 409);
+        assert.equal(error.code, "not_valid");
+        assert.equal(error.message, "Feedback changed or already exists");
+        assert.deepEqual(error.errors, conflict.errors);
+        return true;
+      },
+    );
+  }
+  await rejectsWith(
+    () => client.posts.publish(99, publishBody),
+    NotFoundError,
+    "Couldn't find Post",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 404);
+      assert.equal(error.code, "not_found");
+    },
+  );
+  await rejectsWith(
+    () => readonly.posts.publish(7, permissionBody),
+    PermissionError,
+    "This API key is read only",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+  await rejectsWith(
+    () => oauth.posts.publish(7, permissionBody),
+    PermissionError,
+    "Feedback access denied",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+  assert.deepEqual(await retrying.posts.publish(7, retryBody), publishedPost);
+  await rejectsWith(
+    () => retrying.posts.publish(7, failBody),
+    ServerError,
+    "Unavailable",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 503);
+    },
+  );
+  await assert.rejects(
+    () => retrying.posts.publish(7, timeoutBody),
+    (error) => {
+      errors.push(error);
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+
+  for (const instance of [client, readonly, oauth, retrying]) {
+    for (const credential of [token, readonlyToken, oauthToken]) {
+      assert.equal(inspect(instance).includes(credential), false);
+      assert.equal(inspect(instance.posts).includes(credential), false);
+    }
+  }
+  for (const error of errors) {
+    for (const text of [
+      String(error),
+      error.message,
+      error.stack ?? "",
+      inspect(error, { depth: null, showHidden: true }),
+    ]) {
+      assert.equal(text.includes(token), false);
+      assert.equal(text.includes(readonlyToken), false);
+      assert.equal(text.includes(oauthToken), false);
+    }
+  }
+
+  assert.equal(mock.requests.length, 16);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path]),
+    [
+      ["POST", encodedPath],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/99/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+      ["POST", "/posts/7/publish"],
+    ],
+  );
+  assert.deepEqual(
+    mock.requests.map((request) => request.headers.authorization),
+    [
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${readonlyToken}`,
+      `Bearer ${oauthToken}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+    ],
+  );
+  assert.deepEqual(
+    mock.requests.map((request) => request.text()),
+    [
+      JSON.stringify(publishBody),
+      ...invalidBodies.map((payload) => JSON.stringify(payload)),
+      JSON.stringify(staleReviewBody),
+      JSON.stringify(staleVersionBody),
+      JSON.stringify(mismatchBody),
+      JSON.stringify(publishBody),
+      JSON.stringify(permissionBody),
+      JSON.stringify(permissionBody),
+      JSON.stringify(retryBody),
+      JSON.stringify(retryBody),
+      JSON.stringify(failBody),
+      JSON.stringify(timeoutBody),
+    ],
+  );
+  for (const request of mock.requests) {
+    assert.equal(request.headers["content-type"], "application/json");
+    assert.equal(request.url.includes("?"), false);
+    assert.equal(
+      /\/posts\/[^/]+\/(preview|unpublish|status_preview|change_status)/.test(
+        request.path,
+      ),
+      false,
+    );
+  }
+  assert.equal(
+    mock.requests.filter((entry) => ["GET", "PATCH"].includes(entry.method))
+      .length,
+    0,
+  );
+  assert.deepEqual(pauses, [1]);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-421 posts.unpublish unpublishes the expected version and unwraps the unpublished post envelope [op:posts.unpublish]", async (t) => {
+  const mock = createMockHttp(t);
+  const path = "/posts/8/unpublish";
+  const payload = { version: 4 };
+  mock.on("POST", path, {
+    status: 200,
+    body: { post: unpublishedPost, extra: "ignored" },
+  });
+  const attrs = { version: 4 };
+
+  const result = await makeClient().posts.unpublish(8, attrs);
+
+  assert.deepEqual(result, unpublishedPost);
+  assert.equal(result.state, "unpublished");
+  assert.equal(result.version, 5);
+  assert.equal(result.status, "in_progress");
+  assert.deepEqual(result.draft, livePost.draft);
+  assert.deepEqual(result.live, livePost.live);
+  assert.equal(Object.hasOwn(result, "extra"), false);
+  assert.deepEqual(attrs, payload);
+  assert.equal(mock.requests.length, 1);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, path);
+  assert.equal(request.url, "https://api.getgist.com/posts/8/unpublish");
+  assert.equal(request.url.includes("?"), false);
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers.accept, "application/json");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+  assert.equal(request.text(), '{"version":4}');
+  assert.equal(
+    mock.requests.filter((entry) => ["GET", "PATCH"].includes(entry.method))
+      .length,
+    0,
+  );
+  assert.equal(
+    mock.requests.filter((entry) =>
+      /\/posts\/[^/]+\/(preview|publish|status_preview|change_status)/.test(
+        entry.path,
+      ),
+    ).length,
+    0,
+  );
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-422 posts.unpublish sends only version, validates inputs, enforces permissions and never retries an uncertain unpublish", async (t) => {
+  const mock = createMockHttp(t);
+  const token = "tok";
+  const readonlyToken = "sk-gist-read-only";
+  const oauthToken = "oauth-no-publish";
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const readonly = new GistClient({ accessToken: readonlyToken });
+  const oauth = new GistClient({ accessToken: oauthToken });
+  const pauses = [];
+  const retrying = new GistClient({
+    accessToken: token,
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const client = makeClient();
+  const encodedPath = "/posts/p%2F1%20%2B%40%2Ev1/unpublish";
+  const unpublishBody = { version: 4 };
+  const invalidBodies = [
+    {},
+    { version: "4" },
+    { version: 4, status: "planned" },
+    { version: 4, review: "post-review-token-7" },
+  ];
+  const staleBody = { version: 3 };
+  const draftBody = { version: 2 };
+  const permissionBody = { version: 5 };
+  const retryBody = { version: 6 };
+  const failBody = { version: 7 };
+  const timeoutBody = { version: 8 };
+  const errors = [];
+  mock.on("POST", encodedPath, { status: 422, body: invalid });
+  mock.on("POST", "/posts/8/unpublish", [
+    ...invalidBodies.map(() => ({ status: 422, body: invalid })),
+    { status: 409, body: conflict },
+    { status: 403, body: readOnlyError },
+    { status: 403, body: forbidden },
+    { status: 429, body: rateLimit },
+    { status: 200, body: { post: unpublishedPost } },
+    { status: 503, body: unavailable },
+    { fail: timeout, phase: "request" },
+  ]);
+  mock.on("POST", "/posts/7/unpublish", { status: 409, body: conflict });
+  mock.on("POST", "/posts/99/unpublish", { status: 404, body: missing });
+
+  for (const [invalidId, ErrorClass, message] of [
+    [null, TypeError, "id is required"],
+    [undefined, TypeError, "id is required"],
+    ["", RangeError, "id is required"],
+    [" ", RangeError, "id is required"],
+    [".", RangeError, "id is invalid"],
+    ["..", RangeError, "id is invalid"],
+  ]) {
+    await rejectsWith(
+      () => client.posts.unpublish(invalidId, unpublishBody),
+      ErrorClass,
+      message,
+    );
+  }
+  await rejectsWith(
+    () => client.posts.unpublish(8, "bad"),
+    TypeError,
+    "attributes must be an object",
+  );
+  assert.equal(mock.requests.length, 0);
+
+  await rejectsWith(
+    () => client.posts.unpublish("p/1 +@.v1", unpublishBody),
+    UnprocessableEntityError,
+    "Invalid Feedback parameters",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "invalid_record");
+    },
+  );
+  for (const payload of invalidBodies) {
+    const original = { ...payload };
+    await rejectsWith(
+      () => client.posts.unpublish(8, payload),
+      UnprocessableEntityError,
+      "Invalid Feedback parameters",
+      (error) => {
+        errors.push(error);
+        assert.equal(error.status, 422);
+        assert.equal(error.code, "invalid_record");
+      },
+    );
+    assert.deepEqual(payload, original);
+  }
+  await assert.rejects(
+    () => retrying.posts.unpublish(8, staleBody),
+    (error) => {
+      errors.push(error);
+      assert.equal(error.constructor, ApiError);
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "not_valid");
+      assert.equal(error.message, "Feedback changed or already exists");
+      assert.deepEqual(error.errors, conflict.errors);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.posts.unpublish(7, draftBody),
+    (error) => {
+      errors.push(error);
+      assert.equal(error.constructor, ApiError);
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "not_valid");
+      assert.equal(error.message, "Feedback changed or already exists");
+      return true;
+    },
+  );
+  await rejectsWith(
+    () => client.posts.unpublish(99, unpublishBody),
+    NotFoundError,
+    "Couldn't find Post",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 404);
+      assert.equal(error.code, "not_found");
+    },
+  );
+  await rejectsWith(
+    () => readonly.posts.unpublish(8, permissionBody),
+    PermissionError,
+    "This API key is read only",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+  await rejectsWith(
+    () => oauth.posts.unpublish(8, permissionBody),
+    PermissionError,
+    "Feedback access denied",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+  assert.deepEqual(
+    await retrying.posts.unpublish(8, retryBody),
+    unpublishedPost,
+  );
+  await rejectsWith(
+    () => retrying.posts.unpublish(8, failBody),
+    ServerError,
+    "Unavailable",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 503);
+    },
+  );
+  await assert.rejects(
+    () => retrying.posts.unpublish(8, timeoutBody),
+    (error) => {
+      errors.push(error);
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+
+  for (const instance of [client, readonly, oauth, retrying]) {
+    for (const credential of [token, readonlyToken, oauthToken]) {
+      assert.equal(inspect(instance).includes(credential), false);
+      assert.equal(inspect(instance.posts).includes(credential), false);
+    }
+  }
+  for (const error of errors) {
+    for (const text of [
+      String(error),
+      error.message,
+      error.stack ?? "",
+      inspect(error, { depth: null, showHidden: true }),
+    ]) {
+      assert.equal(text.includes(token), false);
+      assert.equal(text.includes(readonlyToken), false);
+      assert.equal(text.includes(oauthToken), false);
+    }
+  }
+
+  assert.equal(mock.requests.length, 14);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path]),
+    [
+      ["POST", encodedPath],
+      ["POST", "/posts/8/unpublish"],
+      ["POST", "/posts/8/unpublish"],
+      ["POST", "/posts/8/unpublish"],
+      ["POST", "/posts/8/unpublish"],
+      ["POST", "/posts/8/unpublish"],
+      ["POST", "/posts/7/unpublish"],
+      ["POST", "/posts/99/unpublish"],
+      ["POST", "/posts/8/unpublish"],
+      ["POST", "/posts/8/unpublish"],
+      ["POST", "/posts/8/unpublish"],
+      ["POST", "/posts/8/unpublish"],
+      ["POST", "/posts/8/unpublish"],
+      ["POST", "/posts/8/unpublish"],
+    ],
+  );
+  assert.deepEqual(
+    mock.requests.map((request) => request.headers.authorization),
+    [
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${readonlyToken}`,
+      `Bearer ${oauthToken}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+    ],
+  );
+  assert.deepEqual(
+    mock.requests.map((request) => request.text()),
+    [
+      JSON.stringify(unpublishBody),
+      ...invalidBodies.map((payload) => JSON.stringify(payload)),
+      JSON.stringify(staleBody),
+      JSON.stringify(draftBody),
+      JSON.stringify(unpublishBody),
+      JSON.stringify(permissionBody),
+      JSON.stringify(permissionBody),
+      JSON.stringify(retryBody),
+      JSON.stringify(retryBody),
+      JSON.stringify(failBody),
+      JSON.stringify(timeoutBody),
+    ],
+  );
+  for (const index of [0, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
+    assert.deepEqual(Object.keys(mock.requests[index].json()), ["version"]);
+  }
+  for (const request of mock.requests) {
+    assert.equal(request.headers["content-type"], "application/json");
+    assert.equal(request.url.includes("?"), false);
+    assert.equal(
+      /\/posts\/[^/]+\/(preview|publish|status_preview|change_status)/.test(
+        request.path,
+      ),
+      false,
+    );
+  }
+  assert.equal(
+    mock.requests.filter((entry) => ["GET", "PATCH"].includes(entry.method))
+      .length,
+    0,
+  );
+  assert.deepEqual(pauses, [1]);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-423 posts.status_preview previews a status change with explicit false update_both and unwraps the preview [op:posts.status_preview]", async (t) => {
+  const mock = createMockHttp(t);
+  const path = "/posts/8/status_preview";
+  const payload = {
+    version: 4,
+    status: "planned",
+    update_both: false,
+  };
+  mock.on("POST", path, {
+    status: 200,
+    body: { preview: statusPreview, extra: "ignored" },
+  });
+  const attrs = {
+    version: 4,
+    status: "planned",
+    update_both: false,
+  };
+
+  const result = await makeClient().posts.statusPreview(8, attrs);
+
+  assert.deepEqual(result, statusPreview);
+  assert.equal(result.review, "status-review-token-8");
+  assert.equal(result.next_post, "planned");
+  assert.equal(result.state, "published");
+  assert.equal(result.can_update_both, true);
+  assert.equal(Object.hasOwn(result, "extra"), false);
+  assert.deepEqual(attrs, payload);
+  assert.equal(mock.requests.length, 1);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, path);
+  assert.equal(request.url, "https://api.getgist.com/posts/8/status_preview");
+  assert.equal(request.url.includes("?"), false);
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers.accept, "application/json");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(
+    request.text(),
+    '{"version":4,"status":"planned","update_both":false}',
+  );
+  assert.equal(request.text(), JSON.stringify(payload));
+  const parsed = request.json();
+  assert.equal(Object.hasOwn(parsed, "update_both"), true);
+  assert.strictEqual(parsed.update_both, false);
+  assert.equal(
+    mock.requests.filter((entry) => ["GET", "PATCH"].includes(entry.method))
+      .length,
+    0,
+  );
+  assert.equal(
+    mock.requests.filter((entry) =>
+      /\/posts\/[^/]+\/(preview|publish|unpublish|change_status)/.test(
+        entry.path,
+      ),
+    ).length,
+    0,
+  );
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-424 posts.status_preview requires version and status, preserves update_both rules, enforces permissions and applies write retry rules", async (t) => {
+  const mock = createMockHttp(t);
+  const token = "tok";
+  const readonlyToken = "sk-gist-read-only";
+  const oauthToken = "oauth-no-publish";
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const readonly = new GistClient({ accessToken: readonlyToken });
+  const oauth = new GistClient({ accessToken: oauthToken });
+  const pauses = [];
+  const retrying = new GistClient({
+    accessToken: token,
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const client = makeClient();
+  const encodedPath = "/posts/p%2F1%20%2B%40%2Ev1/status_preview";
+  const statusBody = {
+    version: 4,
+    status: "planned",
+    update_both: false,
+  };
+  const invalidBodies = [
+    { status: "planned", update_both: false },
+    { version: 0, status: "planned", update_both: false },
+    { version: 4, status: "planned", update_both: "no" },
+    {
+      version: 4,
+      status: "planned",
+      update_both: false,
+      review: "status-review-token-8",
+    },
+    { version: 4, status: "blocked", update_both: false },
+  ];
+  const staleBody = {
+    version: 3,
+    status: "planned",
+    update_both: false,
+  };
+  const draftBody = {
+    version: 2,
+    status: "planned",
+    update_both: false,
+  };
+  const bothBody = {
+    version: 4,
+    status: "planned",
+    update_both: true,
+  };
+  const permissionBody = {
+    version: 5,
+    status: "planned",
+    update_both: false,
+  };
+  const retryBody = {
+    version: 6,
+    status: "planned",
+    update_both: false,
+  };
+  const failBody = {
+    version: 7,
+    status: "planned",
+    update_both: false,
+  };
+  const timeoutBody = {
+    version: 8,
+    status: "planned",
+    update_both: false,
+  };
+  const errors = [];
+  mock.on("POST", encodedPath, { status: 422, body: invalid });
+  mock.on("POST", "/posts/8/status_preview", [
+    ...invalidBodies.map(() => ({ status: 422, body: invalid })),
+    { status: 409, body: conflict },
+    { status: 409, body: conflict },
+    { status: 403, body: readOnlyError },
+    { status: 403, body: forbidden },
+    { status: 429, body: rateLimit },
+    { status: 200, body: { preview: statusPreview } },
+    { status: 503, body: unavailable },
+    { fail: timeout, phase: "request" },
+  ]);
+  mock.on("POST", "/posts/7/status_preview", {
+    status: 409,
+    body: conflict,
+  });
+  mock.on("POST", "/posts/99/status_preview", {
+    status: 404,
+    body: missing,
+  });
+
+  for (const [invalidId, ErrorClass, message] of [
+    [null, TypeError, "id is required"],
+    [undefined, TypeError, "id is required"],
+    ["", RangeError, "id is required"],
+    [" ", RangeError, "id is required"],
+    [".", RangeError, "id is invalid"],
+    ["..", RangeError, "id is invalid"],
+  ]) {
+    await rejectsWith(
+      () => client.posts.statusPreview(invalidId, statusBody),
+      ErrorClass,
+      message,
+    );
+  }
+  await rejectsWith(
+    () => client.posts.statusPreview(8, "bad"),
+    TypeError,
+    "attributes must be an object",
+  );
+  assert.equal(mock.requests.length, 0);
+
+  await rejectsWith(
+    () => client.posts.statusPreview("p/1 +@.v1", statusBody),
+    UnprocessableEntityError,
+    "Invalid Feedback parameters",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "invalid_record");
+    },
+  );
+  for (const payload of invalidBodies) {
+    const original = { ...payload };
+    await rejectsWith(
+      () => client.posts.statusPreview(8, payload),
+      UnprocessableEntityError,
+      "Invalid Feedback parameters",
+      (error) => {
+        errors.push(error);
+        assert.equal(error.status, 422);
+        assert.equal(error.code, "invalid_record");
+      },
+    );
+    assert.deepEqual(payload, original);
+  }
+  await assert.rejects(
+    () => retrying.posts.statusPreview(8, staleBody),
+    (error) => {
+      errors.push(error);
+      assert.equal(error.constructor, ApiError);
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "not_valid");
+      assert.equal(error.message, "Feedback changed or already exists");
+      assert.deepEqual(error.errors, conflict.errors);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.posts.statusPreview(7, draftBody),
+    (error) => {
+      errors.push(error);
+      assert.equal(error.constructor, ApiError);
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "not_valid");
+      assert.equal(error.message, "Feedback changed or already exists");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.posts.statusPreview(8, bothBody),
+    (error) => {
+      errors.push(error);
+      assert.equal(error.constructor, ApiError);
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "not_valid");
+      assert.equal(error.message, "Feedback changed or already exists");
+      return true;
+    },
+  );
+  await rejectsWith(
+    () => client.posts.statusPreview(99, statusBody),
+    NotFoundError,
+    "Couldn't find Post",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 404);
+      assert.equal(error.code, "not_found");
+    },
+  );
+  await rejectsWith(
+    () => readonly.posts.statusPreview(8, permissionBody),
+    PermissionError,
+    "This API key is read only",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+  await rejectsWith(
+    () => oauth.posts.statusPreview(8, permissionBody),
+    PermissionError,
+    "Feedback access denied",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+  assert.deepEqual(
+    await retrying.posts.statusPreview(8, retryBody),
+    statusPreview,
+  );
+  await rejectsWith(
+    () => retrying.posts.statusPreview(8, failBody),
+    ServerError,
+    "Unavailable",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 503);
+    },
+  );
+  await assert.rejects(
+    () => retrying.posts.statusPreview(8, timeoutBody),
+    (error) => {
+      errors.push(error);
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+
+  for (const instance of [client, readonly, oauth, retrying]) {
+    for (const credential of [token, readonlyToken, oauthToken]) {
+      assert.equal(inspect(instance).includes(credential), false);
+      assert.equal(inspect(instance.posts).includes(credential), false);
+    }
+  }
+  for (const error of errors) {
+    for (const text of [
+      String(error),
+      error.message,
+      error.stack ?? "",
+      inspect(error, { depth: null, showHidden: true }),
+    ]) {
+      assert.equal(text.includes(token), false);
+      assert.equal(text.includes(readonlyToken), false);
+      assert.equal(text.includes(oauthToken), false);
+    }
+  }
+
+  assert.equal(mock.requests.length, 16);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path]),
+    [
+      ["POST", encodedPath],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/7/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/99/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+      ["POST", "/posts/8/status_preview"],
+    ],
+  );
+  assert.deepEqual(
+    mock.requests.map((request) => request.headers.authorization),
+    [
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${readonlyToken}`,
+      `Bearer ${oauthToken}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+    ],
+  );
+  assert.deepEqual(
+    mock.requests.map((request) => request.text()),
+    [
+      JSON.stringify(statusBody),
+      ...invalidBodies.map((payload) => JSON.stringify(payload)),
+      JSON.stringify(staleBody),
+      JSON.stringify(draftBody),
+      JSON.stringify(bothBody),
+      JSON.stringify(statusBody),
+      JSON.stringify(permissionBody),
+      JSON.stringify(permissionBody),
+      JSON.stringify(retryBody),
+      JSON.stringify(retryBody),
+      JSON.stringify(failBody),
+      JSON.stringify(timeoutBody),
+    ],
+  );
+  assert.equal(
+    mock.requests[0].text(),
+    '{"version":4,"status":"planned","update_both":false}',
+  );
+  assert.strictEqual(mock.requests[0].json().update_both, false);
+  assert.strictEqual(mock.requests[8].json().update_both, true);
+  assert.strictEqual(mock.requests[10].json().update_both, false);
+  for (const request of mock.requests) {
+    assert.equal(request.headers["content-type"], "application/json");
+    assert.equal(request.url.includes("?"), false);
+    assert.equal(Object.hasOwn(request.json(), "update_both"), true);
+    assert.equal(
+      /\/posts\/[^/]+\/(preview|publish|unpublish|change_status)/.test(
+        request.path,
+      ),
+      false,
+    );
+  }
+  assert.equal(
+    mock.requests.filter((entry) => ["GET", "PATCH"].includes(entry.method))
+      .length,
+    0,
+  );
+  assert.deepEqual(pauses, [1]);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-425 posts.change_status applies the caller-approved status change and unwraps the updated post [op:posts.change_status]", async (t) => {
+  const mock = createMockHttp(t);
+  const path = "/posts/8/change_status";
+  const payload = {
+    version: 4,
+    status: "planned",
+    update_both: false,
+    review: "status-review-token-8",
+  };
+  const changedPost = {
+    ...livePost,
+    status: "planned",
+    version: 5,
+  };
+  mock.on("POST", path, {
+    status: 200,
+    body: { post: changedPost, extra: "ignored" },
+  });
+  const attrs = { ...payload };
+
+  const result = await makeClient().posts.changeStatus(8, attrs);
+
+  assert.deepEqual(result, changedPost);
+  assert.equal(result.state, "published");
+  assert.equal(result.version, 5);
+  assert.equal(result.status, "planned");
+  assert.deepEqual(result.draft, livePost.draft);
+  assert.deepEqual(result.live, livePost.live);
+  assert.equal(Object.hasOwn(result, "extra"), false);
+  assert.deepEqual(attrs, payload);
+  assert.equal(mock.requests.length, 1);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, path);
+  assert.equal(request.url, "https://api.getgist.com/posts/8/change_status");
+  assert.equal(request.url.includes("?"), false);
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers.accept, "application/json");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+  assert.equal(
+    request.text(),
+    '{"version":4,"status":"planned","update_both":false,"review":"status-review-token-8"}',
+  );
+  const parsed = request.json();
+  assert.equal(Object.hasOwn(parsed, "update_both"), true);
+  assert.strictEqual(parsed.update_both, false);
+  assert.equal(parsed.review, "status-review-token-8");
+  assert.equal(
+    mock.requests.filter((entry) => ["GET", "PATCH"].includes(entry.method))
+      .length,
+    0,
+  );
+  assert.equal(
+    mock.requests.filter((entry) =>
+      /\/posts\/[^/]+\/(preview|status_preview|publish|unpublish)/.test(
+        entry.path,
+      ),
+    ).length,
+    0,
+  );
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-426 posts.change_status rejects missing or stale reviews and versions, validates inputs, enforces permissions and applies write retry rules", async (t) => {
+  const mock = createMockHttp(t);
+  const token = "tok";
+  const readonlyToken = "sk-gist-read-only";
+  const oauthToken = "oauth-no-publish";
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const readonly = new GistClient({ accessToken: readonlyToken });
+  const oauth = new GistClient({ accessToken: oauthToken });
+  const pauses = [];
+  const retrying = new GistClient({
+    accessToken: token,
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const client = makeClient();
+  const encodedPath = "/posts/p%2F1%20%2B%40%2Ev1/change_status";
+  const changeBody = {
+    version: 4,
+    status: "planned",
+    update_both: false,
+    review: "status-review-token-8",
+  };
+  const invalidBodies = [
+    { status: "planned" },
+    { version: 4, status: "planned", review: "   " },
+    { version: "4", status: "planned", review: "status-review-token-8" },
+    {
+      version: 4,
+      status: "planned",
+      review: "status-review-token-8",
+      extra: true,
+    },
+    { version: 4, status: "blocked", review: "status-review-token-8" },
+  ];
+  const staleReviewBody = {
+    version: 4,
+    status: "planned",
+    update_both: false,
+    review: "stale-status-review",
+  };
+  const staleVersionBody = {
+    version: 3,
+    status: "planned",
+    update_both: false,
+    review: "status-review-token-8",
+  };
+  const mismatchBody = {
+    version: 4,
+    status: "in_progress",
+    update_both: false,
+    review: "status-review-token-8",
+  };
+  const draftBody = {
+    version: 2,
+    status: "planned",
+    update_both: false,
+    review: "status-review-token-7",
+  };
+  const permissionBody = {
+    version: 5,
+    status: "planned",
+    update_both: false,
+    review: "status-review-token-8",
+  };
+  const retryBody = {
+    version: 6,
+    status: "planned",
+    update_both: false,
+    review: "status-review-token-8",
+  };
+  const failBody = {
+    version: 7,
+    status: "planned",
+    update_both: false,
+    review: "status-review-token-8",
+  };
+  const timeoutBody = {
+    version: 8,
+    status: "planned",
+    update_both: false,
+    review: "status-review-token-8",
+  };
+  const changedPost = {
+    ...livePost,
+    status: "planned",
+    version: 5,
+  };
+  const errors = [];
+  mock.on("POST", encodedPath, { status: 422, body: invalid });
+  mock.on("POST", "/posts/8/change_status", [
+    ...invalidBodies.map(() => ({ status: 422, body: invalid })),
+    { status: 409, body: conflict },
+    { status: 409, body: conflict },
+    { status: 409, body: conflict },
+    { status: 403, body: readOnlyError },
+    { status: 403, body: forbidden },
+    { status: 429, body: rateLimit },
+    { status: 200, body: { post: changedPost } },
+    { status: 503, body: unavailable },
+    { fail: timeout, phase: "request" },
+  ]);
+  mock.on("POST", "/posts/7/change_status", {
+    status: 409,
+    body: conflict,
+  });
+  mock.on("POST", "/posts/99/change_status", {
+    status: 404,
+    body: missing,
+  });
+
+  for (const [invalidId, ErrorClass, message] of [
+    [null, TypeError, "id is required"],
+    [undefined, TypeError, "id is required"],
+    ["", RangeError, "id is required"],
+    [" ", RangeError, "id is required"],
+    [".", RangeError, "id is invalid"],
+    ["..", RangeError, "id is invalid"],
+  ]) {
+    await rejectsWith(
+      () => client.posts.changeStatus(invalidId, changeBody),
+      ErrorClass,
+      message,
+    );
+  }
+  await rejectsWith(
+    () => client.posts.changeStatus(8, "bad"),
+    TypeError,
+    "attributes must be an object",
+  );
+  assert.equal(mock.requests.length, 0);
+
+  await rejectsWith(
+    () => client.posts.changeStatus("p/1 +@.v1", changeBody),
+    UnprocessableEntityError,
+    "Invalid Feedback parameters",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "invalid_record");
+    },
+  );
+  for (const payload of invalidBodies) {
+    const original = { ...payload };
+    await rejectsWith(
+      () => client.posts.changeStatus(8, payload),
+      UnprocessableEntityError,
+      "Invalid Feedback parameters",
+      (error) => {
+        errors.push(error);
+        assert.equal(error.status, 422);
+        assert.equal(error.code, "invalid_record");
+      },
+    );
+    assert.deepEqual(payload, original);
+  }
+  for (const payload of [
+    staleReviewBody,
+    staleVersionBody,
+    mismatchBody,
+  ]) {
+    await assert.rejects(
+      () => retrying.posts.changeStatus(8, payload),
+      (error) => {
+        errors.push(error);
+        assert.equal(error.constructor, ApiError);
+        assert.ok(error instanceof ApiError);
+        assert.equal(error.status, 409);
+        assert.equal(error.code, "not_valid");
+        assert.equal(error.message, "Feedback changed or already exists");
+        assert.deepEqual(error.errors, conflict.errors);
+        return true;
+      },
+    );
+  }
+  await assert.rejects(
+    () => client.posts.changeStatus(7, draftBody),
+    (error) => {
+      errors.push(error);
+      assert.equal(error.constructor, ApiError);
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "not_valid");
+      assert.equal(error.message, "Feedback changed or already exists");
+      return true;
+    },
+  );
+  await rejectsWith(
+    () => client.posts.changeStatus(99, changeBody),
+    NotFoundError,
+    "Couldn't find Post",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 404);
+      assert.equal(error.code, "not_found");
+    },
+  );
+  await rejectsWith(
+    () => readonly.posts.changeStatus(8, permissionBody),
+    PermissionError,
+    "This API key is read only",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+  await rejectsWith(
+    () => oauth.posts.changeStatus(8, permissionBody),
+    PermissionError,
+    "Feedback access denied",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+    },
+  );
+  assert.deepEqual(
+    await retrying.posts.changeStatus(8, retryBody),
+    changedPost,
+  );
+  await rejectsWith(
+    () => retrying.posts.changeStatus(8, failBody),
+    ServerError,
+    "Unavailable",
+    (error) => {
+      errors.push(error);
+      assert.equal(error.status, 503);
+    },
+  );
+  await assert.rejects(
+    () => retrying.posts.changeStatus(8, timeoutBody),
+    (error) => {
+      errors.push(error);
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+
+  for (const instance of [client, readonly, oauth, retrying]) {
+    for (const credential of [token, readonlyToken, oauthToken]) {
+      assert.equal(inspect(instance).includes(credential), false);
+      assert.equal(inspect(instance.posts).includes(credential), false);
+    }
+  }
+  for (const error of errors) {
+    for (const text of [
+      String(error),
+      error.message,
+      error.stack ?? "",
+      inspect(error, { depth: null, showHidden: true }),
+    ]) {
+      assert.equal(text.includes(token), false);
+      assert.equal(text.includes(readonlyToken), false);
+      assert.equal(text.includes(oauthToken), false);
+    }
+  }
+
+  assert.equal(mock.requests.length, 17);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path]),
+    [
+      ["POST", encodedPath],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/7/change_status"],
+      ["POST", "/posts/99/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+      ["POST", "/posts/8/change_status"],
+    ],
+  );
+  assert.deepEqual(
+    mock.requests.map((request) => request.headers.authorization),
+    [
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${readonlyToken}`,
+      `Bearer ${oauthToken}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+      `Bearer ${token}`,
+    ],
+  );
+  assert.deepEqual(
+    mock.requests.map((request) => request.text()),
+    [
+      JSON.stringify(changeBody),
+      ...invalidBodies.map((payload) => JSON.stringify(payload)),
+      JSON.stringify(staleReviewBody),
+      JSON.stringify(staleVersionBody),
+      JSON.stringify(mismatchBody),
+      JSON.stringify(draftBody),
+      JSON.stringify(changeBody),
+      JSON.stringify(permissionBody),
+      JSON.stringify(permissionBody),
+      JSON.stringify(retryBody),
+      JSON.stringify(retryBody),
+      JSON.stringify(failBody),
+      JSON.stringify(timeoutBody),
+    ],
+  );
+  for (const request of mock.requests) {
+    assert.equal(request.headers["content-type"], "application/json");
+    assert.equal(request.url.includes("?"), false);
+    assert.equal(
+      /\/posts\/[^/]+\/(preview|status_preview|publish|unpublish)/.test(
+        request.path,
+      ),
+      false,
+    );
+  }
+  assert.equal(
+    mock.requests.filter((entry) => ["GET", "PATCH"].includes(entry.method))
+      .length,
+    0,
+  );
+  assert.deepEqual(pauses, [1]);
   assert.equal(mock.unexpected.length, 0);
 });
