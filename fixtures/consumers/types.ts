@@ -66,14 +66,17 @@ import {
   type TicketChangeStatusInput,
   type TicketContactIdentifier,
   type TicketCreateInput,
+  type TicketDeleteInput,
   type TicketFilterQuery,
   type TicketKind,
+  type TicketLinkInput,
   type TicketMessage,
   type TicketMessageAuthor,
   type TicketMessageFrom,
   type TicketMessageInput,
   type TicketMessagesParams,
   type TicketOrder,
+  type TicketShareInput,
   type TicketSort,
   type TicketState,
   type TicketStates,
@@ -85,6 +88,7 @@ import {
   type Tickets,
   type TicketsListParams,
   type TicketsSearchParams,
+  type TicketUnlinkInput,
   type TicketUpdateInput,
   type TicketWriteFields,
   type TokenInfoResult,
@@ -483,6 +487,32 @@ async function typeChecks(): Promise<void> {
   };
   const statusTicket: Promise<Ticket> =
     client.tickets.changeStatus(7, ticketChangeStatusInput);
+  const ticketLinkInput: TicketLinkInput = {
+    conversation_id: 42,
+    from: { type: "bot" },
+  };
+  const linkedTicket: Promise<Ticket> =
+    client.tickets.link(7, ticketLinkInput);
+  const ticketUnlinkInput: TicketUnlinkInput = {
+    conversation_id: 42,
+    teammate_id: 5,
+  };
+  const unlinkedTicket: Promise<Ticket> =
+    client.tickets.unlink(8, ticketUnlinkInput);
+  const ticketShareInput: TicketShareInput = {
+    email: "ada@example.com",
+  };
+  const sharedTicket: Promise<Ticket> =
+    client.tickets.share(9, ticketShareInput);
+  const sharedTicketWithoutActor: Promise<Ticket> =
+    client.tickets.share(10);
+  const ticketDeleteInput: TicketDeleteInput = {
+    from: { type: "bot" },
+  };
+  const deletedTicket: Promise<Ticket> =
+    client.tickets.delete(11, ticketDeleteInput);
+  const deletedTicketWithoutActor: Promise<Ticket> =
+    client.tickets.delete(12);
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -573,6 +603,16 @@ async function typeChecks(): Promise<void> {
   void ticketStatus;
   void ticketChangeStatusInput;
   void statusTicket;
+  void ticketLinkInput;
+  void linkedTicket;
+  void ticketUnlinkInput;
+  void unlinkedTicket;
+  void ticketShareInput;
+  void sharedTicket;
+  void sharedTicketWithoutActor;
+  void ticketDeleteInput;
+  void deletedTicket;
+  void deletedTicketWithoutActor;
   void newsItem;
   void store;
   void storeInput;
@@ -747,6 +787,34 @@ async function typeChecks(): Promise<void> {
   void client.tickets.changeStatus(7, { state: "pending" });
   // @ts-expect-error tickets.changeStatus snooze_until must be a number
   void client.tickets.changeStatus(7, { state: "snoozed", snooze_until: "1800000000" });
+  // @ts-expect-error tickets.link requires attributes
+  void client.tickets.link(7);
+  // @ts-expect-error tickets.link requires conversation_id
+  void client.tickets.link(7, { from: { type: "bot" } });
+  // @ts-expect-error tickets.link conversation_id must be a number
+  void client.tickets.link(7, { conversation_id: "42" });
+  // @ts-expect-error tickets.link teammate_id must be a number
+  void client.tickets.link(7, { conversation_id: 42, teammate_id: "5" });
+  // @ts-expect-error tickets.link actor from must be bot or teammate
+  void client.tickets.link(7, { conversation_id: 42, from: { type: "contact" } });
+  // @ts-expect-error tickets.unlink requires attributes
+  void client.tickets.unlink(7);
+  // @ts-expect-error tickets.unlink requires conversation_id
+  void client.tickets.unlink(7, { teammate_id: 5 });
+  // @ts-expect-error tickets.unlink conversation_id must be a number
+  void client.tickets.unlink(7, { conversation_id: "42" });
+  // @ts-expect-error tickets.link requires a string or integer ticket id
+  void client.tickets.link(true, { conversation_id: 42 });
+  // @ts-expect-error tickets.unlink requires a string or integer ticket id
+  void client.tickets.unlink(true, { conversation_id: 42 });
+  // @ts-expect-error tickets.share requires a string or integer ticket id
+  void client.tickets.share(true);
+  // @ts-expect-error tickets.delete requires a string or integer ticket id
+  void client.tickets.delete(true);
+  // @ts-expect-error tickets.share attributes must be an object
+  void client.tickets.share(7, "bad");
+  // @ts-expect-error tickets.delete attributes must be an object
+  void client.tickets.delete(7, "bad");
   // @ts-expect-error conversations.convertToTicket requires ticket_type_id
   void client.conversations.convertToTicket(42, {});
   // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id

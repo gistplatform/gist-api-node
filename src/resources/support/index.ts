@@ -244,6 +244,36 @@ export interface TicketChangeStatusInput {
   [key: string]: unknown;
 }
 
+export interface TicketLinkInput {
+  conversation_id: number;
+  teammate_id?: number;
+  email?: string;
+  from?: TicketActorFrom;
+  [key: string]: unknown;
+}
+
+export interface TicketUnlinkInput {
+  conversation_id: number;
+  teammate_id?: number;
+  email?: string;
+  from?: TicketActorFrom;
+  [key: string]: unknown;
+}
+
+export interface TicketShareInput {
+  teammate_id?: number;
+  email?: string;
+  from?: TicketActorFrom;
+  [key: string]: unknown;
+}
+
+export interface TicketDeleteInput {
+  teammate_id?: number;
+  email?: string;
+  from?: TicketActorFrom;
+  [key: string]: unknown;
+}
+
 export interface TicketTypes {
   list(params?: TicketTypesListParams): Promise<Page<TicketType>>;
   find(id: string | number, params?: TicketTypesFindParams): Promise<TicketType>;
@@ -272,6 +302,10 @@ export interface Tickets {
     ticketId: string | number,
     attrs: TicketChangeStatusInput,
   ): Promise<Ticket>;
+  link(ticketId: string | number, attrs: TicketLinkInput): Promise<Ticket>;
+  unlink(ticketId: string | number, attrs: TicketUnlinkInput): Promise<Ticket>;
+  share(ticketId: string | number, attrs?: TicketShareInput): Promise<Ticket>;
+  delete(id: string | number, attrs?: TicketDeleteInput): Promise<Ticket>;
 }
 
 export interface SupportResources {
@@ -416,6 +450,46 @@ export function createSupportResources(transport: Transport): SupportResources {
         "PATCH",
         path("tickets", validated, "status"),
         { body: mergeAttributes(attrs), expect: "ticket" },
+      );
+      return unwrap(body, "ticket") as Ticket;
+    },
+    async link(ticketId, attrs) {
+      const validated = requireId(ticketId, "ticket_id");
+      const body = await transport.request(
+        "POST",
+        path("tickets", validated, "link"),
+        { body: mergeAttributes(attrs), expect: "ticket" },
+      );
+      return unwrap(body, "ticket") as Ticket;
+    },
+    async unlink(ticketId, attrs) {
+      const validated = requireId(ticketId, "ticket_id");
+      const body = await transport.request(
+        "DELETE",
+        path("tickets", validated, "link"),
+        { body: mergeAttributes(attrs), expect: "ticket" },
+      );
+      return unwrap(body, "ticket") as Ticket;
+    },
+    async share(ticketId, attrs) {
+      const validated = requireId(ticketId, "ticket_id");
+      const body = await transport.request(
+        "POST",
+        path("tickets", validated, "share"),
+        { body: mergeAttributes(attrs), expect: "ticket" },
+      );
+      return unwrap(body, "ticket") as Ticket;
+    },
+    async delete(id, attrs) {
+      const validated = requireId(id);
+      const attrsBody = mergeAttributes(attrs);
+      const body = await transport.request(
+        "DELETE",
+        path("tickets", validated),
+        {
+          body: Object.keys(attrsBody).length > 0 ? attrsBody : undefined,
+          expect: "ticket",
+        },
       );
       return unwrap(body, "ticket") as Ticket;
     },

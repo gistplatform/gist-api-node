@@ -2111,3 +2111,576 @@ test("ticket private activity writes do not retry after a lost response or 503 w
   assert.deepEqual(pauses, []);
   assert.equal(mock.unexpected.length, 0);
 });
+
+test("RES-355 tickets.link links a conversation with an optional actor and unwraps the ticket envelope [op:tickets.link]", async (t) => {
+  const mock = createMockHttp(t);
+  const linked = { ...ticket, linked_conversation_id: 42 };
+  const payload = { conversation_id: 42, from: { type: "bot" } };
+  mock.on("POST", "/tickets/7/link", {
+    status: 200,
+    body: { ticket: linked, extra: "ignored" },
+  });
+
+  const result = await makeClient().tickets.link(7, payload);
+
+  assert.deepEqual(result, linked);
+  assert.equal(result.linked_conversation_id, 42);
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, "/tickets/7/link");
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+});
+
+test("RES-356 tickets.link rejects a conversation with a different contact", async (t) => {
+  const mock = createMockHttp(t);
+  const payload = { conversation_id: 43 };
+  mock.on("POST", "/tickets/7/link", {
+    status: 422,
+    body: {
+      errors: [
+        {
+          code: "other_contact",
+          message: "Choose a conversation with the same contact.",
+        },
+      ],
+    },
+  });
+
+  await assert.rejects(
+    () => makeClient().tickets.link(7, payload),
+    (error) => {
+      assert.ok(error instanceof UnprocessableEntityError);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "other_contact");
+      assert.equal(error.message, "Choose a conversation with the same contact.");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, "/tickets/7/link");
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+});
+
+test("RES-357 tickets.unlink sends conversation_id and an optional actor in the DELETE JSON body and unwraps the ticket envelope [op:tickets.unlink]", async (t) => {
+  const mock = createMockHttp(t);
+  const unlinked = { ...ticket, linked_conversation_id: null };
+  const payload = { conversation_id: 42, teammate_id: 5 };
+  mock.on("DELETE", "/tickets/7/link", {
+    status: 200,
+    body: { ticket: unlinked, extra: "ignored" },
+  });
+
+  const result = await makeClient().tickets.unlink(7, payload);
+
+  assert.deepEqual(result, unlinked);
+  assert.equal(result.linked_conversation_id, null);
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "DELETE");
+  assert.equal(request.path, "/tickets/7/link");
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+});
+
+test("RES-358 tickets.unlink keeps conversation_id out of the query and surfaces the shared ticket refusal", async (t) => {
+  const mock = createMockHttp(t);
+  const unlinked = { ...ticket, id: 8, linked_conversation_id: null };
+  mock.on("DELETE", "/tickets/8/link", {
+    status: 200,
+    body: { ticket: unlinked },
+  });
+  mock.on("DELETE", "/tickets/9/link", {
+    status: 422,
+    body: {
+      errors: [
+        {
+          code: "shared",
+          message: "A shared ticket cannot be unlinked or moved.",
+        },
+      ],
+    },
+  });
+  const client = makeClient();
+
+  const result = await client.tickets.unlink(8, { conversation_id: 42 });
+
+  assert.equal(result.id, 8);
+  assert.equal(result.linked_conversation_id, null);
+  await assert.rejects(
+    () => client.tickets.unlink(9, { conversation_id: 42 }),
+    (error) => {
+      assert.ok(error instanceof UnprocessableEntityError);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "shared");
+      assert.equal(error.message, "A shared ticket cannot be unlinked or moved.");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 2);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.text()]),
+    [
+      ["DELETE", "/tickets/8/link", JSON.stringify({ conversation_id: 42 })],
+      ["DELETE", "/tickets/9/link", JSON.stringify({ conversation_id: 42 })],
+    ],
+  );
+  assert.ok(
+    mock.requests.every(
+      (request) =>
+        !request.path.includes("?") &&
+        request.headers.authorization === "Bearer tok" &&
+        request.headers["content-type"] === "application/json",
+    ),
+  );
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-359 tickets.share shares a ticket with an optional actor and unwraps the ticket envelope [op:tickets.share]", async (t) => {
+  const mock = createMockHttp(t);
+  const shared = { ...ticket, shared: true };
+  const payload = { from: { type: "bot" } };
+  mock.on("POST", "/tickets/7/share", {
+    status: 200,
+    body: { ticket: shared, extra: "ignored" },
+  });
+
+  const result = await makeClient().tickets.share(7, payload);
+
+  assert.deepEqual(result, shared);
+  assert.equal(result.shared, true);
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, "/tickets/7/share");
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+});
+
+test("RES-360 tickets.share allows omitted actor attrs and surfaces the shared ticket refusal", async (t) => {
+  const mock = createMockHttp(t);
+  const shared = { ...ticket, id: 8, shared: true };
+  mock.on("POST", "/tickets/8/share", {
+    status: 200,
+    body: { ticket: shared },
+  });
+  mock.on("POST", "/tickets/7/share", {
+    status: 422,
+    body: {
+      errors: [
+        {
+          code: "already_shared",
+          message: "This conversation already shares a ticket.",
+        },
+      ],
+    },
+  });
+  const client = makeClient();
+
+  const result = await client.tickets.share(8);
+
+  assert.deepEqual(result, shared);
+  await assert.rejects(
+    () => client.tickets.share(7),
+    (error) => {
+      assert.ok(error instanceof UnprocessableEntityError);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "already_shared");
+      assert.equal(error.message, "This conversation already shares a ticket.");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 2);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.text()]),
+    [
+      ["POST", "/tickets/8/share", "{}"],
+      ["POST", "/tickets/7/share", "{}"],
+    ],
+  );
+  assert.ok(
+    mock.requests.every(
+      (request) =>
+        request.headers.authorization === "Bearer tok" &&
+        request.headers["content-type"] === "application/json",
+    ),
+  );
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-361 tickets.delete sends no body and returns the deleted ticket [op:tickets.delete]", async (t) => {
+  const mock = createMockHttp(t);
+  const deleted = { ...ticket, title: "Deleted ticket" };
+  mock.on("DELETE", "/tickets/7", {
+    status: 200,
+    body: { ticket: deleted, extra: "ignored" },
+  });
+
+  const result = await makeClient().tickets.delete(7);
+
+  assert.deepEqual(result, deleted);
+  assert.equal(result.id, 7);
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "DELETE");
+  assert.equal(request.path, "/tickets/7");
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal("content-type" in request.headers, false);
+  assert.equal(request.text(), "");
+});
+
+test("RES-362 tickets.delete accepts an actor body and never replays a delete after a lost response", async (t) => {
+  const mock = createMockHttp(t);
+  const deleted = { ...ticket, id: 7, title: "Deleted" };
+  const payload = { from: { type: "bot" } };
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const pauses = [];
+  const retrying = new GistClient({
+    accessToken: "tok",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  mock.on("DELETE", "/tickets/7", {
+    status: 200,
+    body: { ticket: deleted },
+  });
+  mock.on("DELETE", "/tickets/8", {
+    fail: timeout,
+    phase: "request",
+  });
+
+  const result = await retrying.tickets.delete(7, payload);
+
+  assert.deepEqual(result, deleted);
+  await assert.rejects(
+    () => retrying.tickets.delete(8),
+    (error) => {
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 2);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.text()]),
+    [
+      ["DELETE", "/tickets/7", JSON.stringify(payload)],
+      ["DELETE", "/tickets/8", ""],
+    ],
+  );
+  assert.equal(mock.requests[0].headers.authorization, "Bearer tok");
+  assert.equal(mock.requests[0].headers["content-type"], "application/json");
+  assert.equal("content-type" in mock.requests[1].headers, false);
+  assert.deepEqual(pauses, []);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket link, share and deletion methods reject invalid ticket ids and non-object attributes before I/O", async (t) => {
+  const mock = createMockHttp(t);
+  const client = makeClient();
+  for (const [invalid, ErrorClass, ticketMessage, idMessage] of [
+    [null, TypeError, "ticket_id is required", "id is required"],
+    [undefined, TypeError, "ticket_id is required", "id is required"],
+    ["", RangeError, "ticket_id is required", "id is required"],
+    [" ", RangeError, "ticket_id is required", "id is required"],
+    [".", RangeError, "ticket_id is invalid", "id is invalid"],
+    ["..", RangeError, "ticket_id is invalid", "id is invalid"],
+  ]) {
+    await rejectsWith(
+      () => client.tickets.link(invalid, { conversation_id: 42 }),
+      ErrorClass,
+      ticketMessage,
+    );
+    await rejectsWith(
+      () => client.tickets.unlink(invalid, { conversation_id: 42 }),
+      ErrorClass,
+      ticketMessage,
+    );
+    await rejectsWith(
+      () => client.tickets.share(invalid),
+      ErrorClass,
+      ticketMessage,
+    );
+    await rejectsWith(
+      () => client.tickets.delete(invalid),
+      ErrorClass,
+      idMessage,
+    );
+  }
+  for (const method of ["link", "unlink", "share", "delete"]) {
+    await rejectsWith(
+      () => client.tickets[method](7, "bad"),
+      TypeError,
+      "attributes must be an object",
+    );
+  }
+  assert.equal(mock.requests.length, 0);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket link, share and deletion methods map unlink body, auth, permission, unavailable and customer-ticket refusals", async (t) => {
+  const mock = createMockHttp(t);
+  mock.on("DELETE", "/tickets/7/link", {
+    status: 400,
+    body: {
+      errors: [
+        {
+          code: "invalid_parameters",
+          message: "Provide conversation_id in the JSON body.",
+        },
+      ],
+    },
+  });
+  mock.on("POST", "/tickets/8/link", {
+    status: 401,
+    body: {
+      errors: [
+        {
+          code: "authentication_failed",
+          message: "Access token is missing in the request",
+        },
+      ],
+    },
+  });
+  mock.on("POST", "/tickets/9/share", {
+    status: 403,
+    body: {
+      errors: [
+        {
+          code: "action_forbidden",
+          message: "This API key is read only",
+        },
+      ],
+    },
+  });
+  mock.on("DELETE", "/tickets/10", {
+    status: 404,
+    body: {
+      errors: [
+        {
+          code: "not_found",
+          field: "id",
+          value: "10",
+          message: "Couldn't find Ticket",
+        },
+      ],
+    },
+  });
+  mock.on("POST", "/tickets/11/link", {
+    status: 422,
+    body: {
+      errors: [
+        {
+          code: "use_conversation",
+          message: "Use the conversation for this customer ticket.",
+        },
+      ],
+    },
+  });
+  const client = makeClient();
+
+  await assert.rejects(
+    () => client.tickets.unlink(7, { conversation_id: 42 }),
+    (error) => {
+      assert.ok(error instanceof BadRequestError);
+      assert.equal(error.status, 400);
+      assert.equal(error.code, "invalid_parameters");
+      assert.equal(error.message, "Provide conversation_id in the JSON body.");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.link(8, { conversation_id: 42 }),
+    (error) => {
+      assert.ok(error instanceof AuthenticationError);
+      assert.equal(error.status, 401);
+      assert.equal(error.code, "authentication_failed");
+      assert.equal(error.message, "Access token is missing in the request");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.share(9),
+    (error) => {
+      assert.ok(error instanceof PermissionError);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+      assert.equal(error.message, "This API key is read only");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.delete(10),
+    (error) => {
+      assert.ok(error instanceof NotFoundError);
+      assert.equal(error.status, 404);
+      assert.equal(error.code, "not_found");
+      assert.equal(error.message, "Couldn't find Ticket");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.link(11, { conversation_id: 43 }),
+    (error) => {
+      assert.ok(error instanceof UnprocessableEntityError);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "use_conversation");
+      assert.equal(error.message, "Use the conversation for this customer ticket.");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 5);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.text()]),
+    [
+      ["DELETE", "/tickets/7/link", JSON.stringify({ conversation_id: 42 })],
+      ["POST", "/tickets/8/link", JSON.stringify({ conversation_id: 42 })],
+      ["POST", "/tickets/9/share", "{}"],
+      ["DELETE", "/tickets/10", ""],
+      ["POST", "/tickets/11/link", JSON.stringify({ conversation_id: 43 })],
+    ],
+  );
+  assert.equal("content-type" in mock.requests[3].headers, false);
+  assert.ok(
+    mock.requests
+      .filter((_, index) => index !== 3)
+      .every((request) => request.headers["content-type"] === "application/json"),
+  );
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket link, share and deletion writes retry 429", async (t) => {
+  const mock = createMockHttp(t);
+  const pauses = [];
+  const retrying = new GistClient({
+    accessToken: "tok",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const linked = { ...ticket, linked_conversation_id: 42 };
+  const unlinked = { ...ticket, id: 8, linked_conversation_id: null };
+  const shared = { ...ticket, id: 9, shared: true };
+  const deleted = { ...ticket, id: 10, title: "Deleted" };
+  mock.on("POST", "/tickets/7/link", [
+    { status: 429, body: { message: "Too many requests" } },
+    { status: 200, body: { ticket: linked } },
+  ]);
+  mock.on("DELETE", "/tickets/8/link", [
+    { status: 429, body: { message: "Too many requests" } },
+    { status: 200, body: { ticket: unlinked } },
+  ]);
+  mock.on("POST", "/tickets/9/share", [
+    { status: 429, body: { message: "Too many requests" } },
+    { status: 200, body: { ticket: shared } },
+  ]);
+  mock.on("DELETE", "/tickets/10", [
+    { status: 429, body: { message: "Too many requests" } },
+    { status: 200, body: { ticket: deleted } },
+  ]);
+
+  assert.deepEqual(await retrying.tickets.link(7, { conversation_id: 42 }), linked);
+  assert.deepEqual(await retrying.tickets.unlink(8, { conversation_id: 42 }), unlinked);
+  assert.deepEqual(await retrying.tickets.share(9), shared);
+  assert.deepEqual(await retrying.tickets.delete(10), deleted);
+
+  assert.equal(mock.requests.length, 8);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.text()]),
+    [
+      ["POST", "/tickets/7/link", JSON.stringify({ conversation_id: 42 })],
+      ["POST", "/tickets/7/link", JSON.stringify({ conversation_id: 42 })],
+      ["DELETE", "/tickets/8/link", JSON.stringify({ conversation_id: 42 })],
+      ["DELETE", "/tickets/8/link", JSON.stringify({ conversation_id: 42 })],
+      ["POST", "/tickets/9/share", "{}"],
+      ["POST", "/tickets/9/share", "{}"],
+      ["DELETE", "/tickets/10", ""],
+      ["DELETE", "/tickets/10", ""],
+    ],
+  );
+  assert.deepEqual(pauses, [1, 1, 1, 1]);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket link, share and deletion writes do not retry after a lost response or 503 with retries enabled", async (t) => {
+  const mock = createMockHttp(t);
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const pauses = [];
+  const retrying = new GistClient({
+    accessToken: "tok",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  mock.on("POST", "/tickets/7/link", { fail: timeout, phase: "request" });
+  mock.on("DELETE", "/tickets/8/link", {
+    status: 503,
+    body: { status: "error", errors: "Unavailable" },
+  });
+  mock.on("POST", "/tickets/9/share", { fail: timeout, phase: "request" });
+  mock.on("DELETE", "/tickets/10", {
+    status: 503,
+    body: { status: "error", errors: "Unavailable" },
+  });
+
+  await assert.rejects(
+    () => retrying.tickets.link(7, { conversation_id: 42 }),
+    (error) => {
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => retrying.tickets.unlink(8, { conversation_id: 42 }),
+    (error) => {
+      assert.ok(error instanceof ServerError);
+      assert.equal(error.status, 503);
+      assert.equal(error.message, "Unavailable");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => retrying.tickets.share(9),
+    (error) => {
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => retrying.tickets.delete(10),
+    (error) => {
+      assert.ok(error instanceof ServerError);
+      assert.equal(error.status, 503);
+      assert.equal(error.message, "Unavailable");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 4);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.text()]),
+    [
+      ["POST", "/tickets/7/link", JSON.stringify({ conversation_id: 42 })],
+      ["DELETE", "/tickets/8/link", JSON.stringify({ conversation_id: 42 })],
+      ["POST", "/tickets/9/share", "{}"],
+      ["DELETE", "/tickets/10", ""],
+    ],
+  );
+  assert.deepEqual(pauses, []);
+  assert.equal(mock.unexpected.length, 0);
+});

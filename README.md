@@ -797,6 +797,23 @@ const snoozed = await client.tickets.changeStatus(7, {
   snooze_until: Math.floor(Date.now() / 1000) + 3600,
   email: "ada@example.com",
 });
+
+// Link and unlink an internal ticket's conversation; conversation_id goes
+// in the JSON body for both calls, including DELETE
+const linked = await client.tickets.link(7, {
+  conversation_id: 42,
+  from: { type: "teammate", teammate_id: 5 },
+});
+const unlinked = await client.tickets.unlink(8, {
+  conversation_id: 42,
+  teammate_id: 5,
+});
+
+// Share a separately linked ticket, then delete distinct tickets; delete
+// sends no body or Content-Type when attrs are omitted and a JSON actor when given
+const shared = await client.tickets.share(9, { from: { type: "bot" } });
+const deleted = await client.tickets.delete(10);
+const deletedByBot = await client.tickets.delete(11, { from: { type: "bot" } });
 ```
 
 `ticketTypes.list`, `ticketTypes.find`, `ticketStates.list`, `tickets.list`, `tickets.find` and `tickets.search` require the `read_tickets` OAuth scope or a workspace API key. Read-only keys can read ticket endpoints and call `tickets.search`; the server allowlists `POST /tickets/search`. `ticketTypes` and `ticketStates` are single-page lists with empty `pages` metadata and no next link. `tickets.list` and `tickets.search` return a `Page`; an empty result comes back as `{"tickets": {}}` and returns zero records with empty pages metadata. `per_page` defaults to 50 and is capped at 150; `sort` or `order_by` accepts `updated_at` or `created_at`, and `order` accepts `asc` or `desc`. Cursor pages return `pages.starting_after` and `pages.next`; `nextPage()` and `autoPagingIter()` follow `pages.next` with its filters and opaque cursor intact (including ascending `updated_at` cursors with a `.bound` suffix) and stop on an empty `tickets` object. A missing, foreign or unavailable ticket or ticket type raises `NotFoundError` (404); `find` methods unwrap the `ticket_type` and `ticket` envelopes.
@@ -808,6 +825,8 @@ const snoozed = await client.tickets.changeStatus(7, {
 `tickets.messages(ticketId, options?)` sends `GET /tickets/:ticket_id/messages` and returns a `Page` of private notes from a `messages` response; it requires `read_tickets` or a workspace API key, including read-only keys. The same paging options as `tickets.list` apply (`page`, `per_page`, `sort`/`order_by`, `order`, `starting_after`), cursor pages preserve the opaque `.bound` suffix and filters in `pages.next`, an empty `{"messages":[],"pages":{}}` response returns an empty page, and `nextPage()`/`autoPagingIter()` follow links lazily.
 
 `tickets.addNote(ticketId, attrs)`, `tickets.assign(ticketId, attrs)` and `tickets.changeStatus(ticketId, attrs)` send JSON to `POST /tickets/:ticket_id/messages`, `PATCH /tickets/:ticket_id/assign` and `PATCH /tickets/:ticket_id/status` and require `write_tickets` or a full workspace API key; read-only keys receive `PermissionError` (403). They act on internal tickets only: a customer ticket returns HTTP 422 `use_conversation` and the client never calls a conversation route. `addNote` takes a required actor (`teammate_id`, `email` or `from` bot/teammate) and `body`, preserves the returned author and `message_type`, and returns the unwrapped `message`; any `message_type` other than `note` (including `"reply"`) is passed through without new client business validation and surfaces the server's 422 `internal_ticket_notes_only` error, so notes cannot silently become public replies. `assign` sends `assignee_id` and optional `assignee_type` (`"team"` for team assignment), preserves explicit `assignee_id: null` in the JSON body to clear assignment, and returns the unwrapped `ticket` with assignment fields. `changeStatus` sends `state` (`open`, `closed` or `snoozed`) and optional `snooze_until` Unix seconds, preserves the timestamp, and returns the unwrapped `ticket`. Invalid `ticketId` values and non-object attributes fail locally before I/O. Writes are never retried after a lost response, read timeout, reset or 5xx even with retries enabled; 429 responses still follow the normal retry policy, and `tickets.messages` retries transient GET failures.
+
+`tickets.link(ticketId, attrs)`, `tickets.unlink(ticketId, attrs)`, `tickets.share(ticketId, attrs?)` and `tickets.delete(id, attrs?)` send `POST /tickets/:ticket_id/link`, `DELETE /tickets/:ticket_id/link`, `POST /tickets/:ticket_id/share` and `DELETE /tickets/:id`, unwrap the `ticket` envelope and return the updated or deleted ticket from HTTP 200. They require `write_tickets` or a full workspace API key and act on internal tickets only; a customer ticket returns HTTP 422 `use_conversation`, and a missing, foreign, deleted, spam or preview ticket returns 404 `NotFoundError`. `link` and `unlink` require `conversation_id`, sent in the JSON body for both calls and never in the query string for `unlink`; `share` sends `{}` when attributes are omitted; `delete` omits the body and `Content-Type` when attributes are omitted and sends a JSON body with optional actor attributes when provided. All four accept optional actor fields (`teammate_id`, `email` or `from` with type `bot` or `teammate`) and pass attributes through without new client business validation. Server refusals surface as `UnprocessableEntityError` (for example `other_contact` on link, `shared` on unlink and `already_shared` on share) or `PermissionError` for read-only keys and plan restrictions. Invalid `ticketId` or `id` values and non-object attributes fail locally before I/O. Writes are never retried after a lost response, read timeout, reset or 5xx even with retries enabled; 429 responses still follow the normal retry policy.
 
 ## Assets
 
@@ -1070,7 +1089,7 @@ The package ships strict TypeScript declarations and dual ESM/CommonJS builds:
 - `import { GistClient } from "@gistplatform/gist-api"` loads the ESM build with its `.d.ts`.
 - `require("@gistplatform/gist-api")` loads the CommonJS build with its `.d.ts`.
 - Both entry points expose the same named runtime exports: `GistClient`, `Page`, `GistError`, `ConnectionError`, `ApiError`, `BadRequestError`, `AuthenticationError`, `PermissionError`, `NotFoundError`, `UnprocessableEntityError`, `RateLimitError`, `ServerError` and `DEFAULT_BASE_URL`.
-- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationConvertToTicketInput`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Ticket`, `TicketActorFrom`, `TicketAddNoteInput`, `TicketAssigneeType`, `TicketAssignInput`, `TicketChangeStatusInput`, `TicketContactIdentifier`, `TicketCreateInput`, `TicketFilterQuery`, `TicketMessage`, `TicketMessageAuthor`, `TicketMessageFrom`, `TicketMessageInput`, `TicketMessagesParams`, `TicketStatus`, `TicketType`, `TicketState`, `TicketsListParams`, `TicketsSearchParams`, `TicketUpdateInput`, `TicketWriteFields`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
+- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationConvertToTicketInput`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Ticket`, `TicketActorFrom`, `TicketAddNoteInput`, `TicketAssigneeType`, `TicketAssignInput`, `TicketChangeStatusInput`, `TicketContactIdentifier`, `TicketCreateInput`, `TicketDeleteInput`, `TicketFilterQuery`, `TicketLinkInput`, `TicketMessage`, `TicketMessageAuthor`, `TicketMessageFrom`, `TicketMessageInput`, `TicketMessagesParams`, `TicketShareInput`, `TicketStatus`, `TicketType`, `TicketState`, `TicketsListParams`, `TicketsSearchParams`, `TicketUnlinkInput`, `TicketUpdateInput`, `TicketWriteFields`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
 
 ```ts
 import {
@@ -1114,7 +1133,7 @@ npm pack --dry-run --ignore-scripts
 
 `npm run verify` runs strict TypeScript typechecking, builds ESM and CommonJS output, runs the offline parity check, and verifies packed consumers. The consumer verifier packs a tarball with lifecycle scripts disabled, checks the published file allowlist and package metadata, installs it offline twice with scripts disabled in isolated ESM and CommonJS consumer projects, runs their runtime fixtures and strict TypeScript fixtures, and confirms the package has no runtime dependencies and that both module formats expose the same named API with correct error class identity within each format.
 
-`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (152 operations and 486 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
+`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (156 operations and 494 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
 
 The live smoke script (`npm run smoke`) is a manual check only and is never run by tests or CI. It writes live data across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records the API cannot delete), so run it only against an authorized test workspace:
 
