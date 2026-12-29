@@ -78,6 +78,10 @@ assert.equal(client.ideaIssues, client.ideaIssues);
 assert.equal(typeof client.ideaIssues.list, "function");
 assert.equal(typeof client.ideaIssues.search, "function");
 assert.equal(typeof client.ideaIssues.create, "function");
+assert.equal(typeof client.ideaIssues.update, "function");
+assert.equal(typeof client.ideaIssues.refresh, "function");
+assert.equal(typeof client.ideaIssues.statusEvent, "function");
+assert.equal(typeof client.ideaIssues.unlink, "function");
 assert.equal(typeof client.conversations.convertToTicket, "function");
 assert.equal(typeof client.ecommerce.orders.update, "function");
 

@@ -63,6 +63,10 @@ import {
   type IdeaIssueProviderName,
   type IdeaIssueSearchInput,
   type IdeaIssueSearchResult,
+  type IdeaIssueStatusEventInput,
+  type IdeaIssueStatusEventResult,
+  type IdeaIssueUnlinkInput,
+  type IdeaIssueUpdateInput,
   type IdeaIssues,
   type IdeaIssuesResult,
   type IdeaListParams,
@@ -716,6 +720,35 @@ async function typeChecks(): Promise<void> {
     request_id: "app-1",
     confirm: true,
   };
+  const ideaIssueUpdateInput: IdeaIssueUpdateInput = {
+    sync: false,
+    confirm: true,
+  };
+  const updatedIdeaIssue: Promise<IdeaIssuesResult> =
+    client.ideaIssues.update(42, 7, ideaIssueUpdateInput);
+  const refreshedIdeaIssue: Promise<IdeaIssuesResult> =
+    client.ideaIssues.refresh(42, 7);
+  const refreshedIdeaIssueByString: Promise<IdeaIssuesResult> =
+    client.ideaIssues.refresh("42", "7");
+  const ideaIssueStatusEventInput: IdeaIssueStatusEventInput = {
+    delivery_id: "123e4567-e89b-12d3-a456-426614174000",
+    timestamp: 1800000000,
+    external_id: "ext-7",
+    state_type: "completed",
+  };
+  const ideaIssueStatusEvent: Promise<IdeaIssueStatusEventResult> =
+    client.ideaIssues.statusEvent(42, 7, ideaIssueStatusEventInput);
+  void ideaIssueStatusEvent.then((result) => {
+    const accepted: boolean = result.accepted;
+    const detail: unknown = result.detail;
+    void accepted;
+    void detail;
+  });
+  const ideaIssueUnlinkInput: IdeaIssueUnlinkInput = { confirm: true };
+  const unlinkedIdeaIssue: Promise<IdeaIssuesResult> =
+    client.ideaIssues.unlink(42, 7, ideaIssueUnlinkInput);
+  const unlinkedIdeaIssueWithoutAttrs: Promise<IdeaIssuesResult> =
+    client.ideaIssues.unlink(42, 7);
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -862,6 +895,15 @@ async function typeChecks(): Promise<void> {
   void githubIssueCreate;
   void jiraIssueCreate;
   void externalIssueCreate;
+  void ideaIssueUpdateInput;
+  void updatedIdeaIssue;
+  void refreshedIdeaIssue;
+  void refreshedIdeaIssueByString;
+  void ideaIssueStatusEventInput;
+  void ideaIssueStatusEvent;
+  void ideaIssueUnlinkInput;
+  void unlinkedIdeaIssue;
+  void unlinkedIdeaIssueWithoutAttrs;
   void newsItem;
   void store;
   void storeInput;
@@ -1116,6 +1158,54 @@ async function typeChecks(): Promise<void> {
   void client.ideaIssues.create(42, { provider: "jira", fields: { team: [1] } });
   // @ts-expect-error ideaIssues.create requires a string or integer idea id
   void client.ideaIssues.create(true, { identifier: "ENG-7" });
+  // @ts-expect-error ideaIssues.update requires attributes
+  void client.ideaIssues.update(42, 7);
+  // @ts-expect-error ideaIssues.update requires a string or integer idea id
+  void client.ideaIssues.update(true, 7, ideaIssueUpdateInput);
+  // @ts-expect-error ideaIssues.update requires a string or integer issue id
+  void client.ideaIssues.update(42, true, ideaIssueUpdateInput);
+  // @ts-expect-error ideaIssues.update sync must be boolean
+  void client.ideaIssues.update(42, 7, { sync: "false", confirm: true });
+  // @ts-expect-error ideaIssues.update confirm must be boolean
+  void client.ideaIssues.update(42, 7, { sync: false, confirm: "true" });
+  // @ts-expect-error ideaIssues.refresh requires a string or integer idea id
+  void client.ideaIssues.refresh(true, 7);
+  // @ts-expect-error ideaIssues.refresh requires a string or integer issue id
+  void client.ideaIssues.refresh(42, true);
+  // @ts-expect-error ideaIssues.refresh takes no attributes
+  void client.ideaIssues.refresh(42, 7, {});
+  // @ts-expect-error ideaIssues.statusEvent requires attributes
+  void client.ideaIssues.statusEvent(42, 7);
+  // @ts-expect-error ideaIssues.statusEvent requires delivery_id
+  void client.ideaIssues.statusEvent(42, 7, {
+    timestamp: 1800000000,
+    external_id: "ext-7",
+    state_type: "completed",
+  });
+  // @ts-expect-error ideaIssues.statusEvent requires a numeric timestamp
+  void client.ideaIssues.statusEvent(42, 7, { delivery_id: "id", timestamp: "now", external_id: "ext-7", state_type: "completed" });
+  // @ts-expect-error ideaIssues.statusEvent requires external_id
+  void client.ideaIssues.statusEvent(42, 7, {
+    delivery_id: "id",
+    timestamp: 1,
+    state_type: "completed",
+  });
+  // @ts-expect-error ideaIssues.statusEvent requires state_type
+  void client.ideaIssues.statusEvent(42, 7, {
+    delivery_id: "id",
+    timestamp: 1,
+    external_id: "ext-7",
+  });
+  // @ts-expect-error ideaIssues.statusEvent requires a string or integer idea id
+  void client.ideaIssues.statusEvent(true, 7, ideaIssueStatusEventInput);
+  // @ts-expect-error ideaIssues.statusEvent requires a string or integer issue id
+  void client.ideaIssues.statusEvent(42, true, ideaIssueStatusEventInput);
+  // @ts-expect-error ideaIssues.unlink confirm must be boolean
+  void client.ideaIssues.unlink(42, 7, { confirm: "true" });
+  // @ts-expect-error ideaIssues.unlink requires a string or integer idea id
+  void client.ideaIssues.unlink(true, 7, ideaIssueUnlinkInput);
+  // @ts-expect-error ideaIssues.unlink requires a string or integer issue id
+  void client.ideaIssues.unlink(42, true, ideaIssueUnlinkInput);
   // @ts-expect-error conversations.convertToTicket requires ticket_type_id
   void client.conversations.convertToTicket(42, {});
   // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id

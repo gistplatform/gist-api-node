@@ -52,14 +52,14 @@ function makeContractMarkdown(operations, cases) {
   ].join('\n');
 }
 
-test('standalone inventory has 165 operations and 512 cases', () => {
+test('standalone inventory has 169 operations and 520 cases', () => {
   const inventory = loadInventory();
 
-  assert.equal(OPERATION_COUNT, 165);
-  assert.equal(inventory.operations.length, 165);
-  assert.equal(new Set(inventory.operations).size, 165);
+  assert.equal(OPERATION_COUNT, 169);
+  assert.equal(inventory.operations.length, 169);
+  assert.equal(new Set(inventory.operations).size, 169);
   assert.equal(inventory.operations[0], 'client.token_info');
-  assert.equal(inventory.operations.at(-1), 'idea_issues.create');
+  assert.equal(inventory.operations.at(-1), 'idea_issues.unlink');
   assert.ok(inventory.operations.includes('contacts.find_by'));
   assert.ok(inventory.operations.includes('ecommerce.stores.list'));
   for (const operation of [
@@ -98,16 +98,20 @@ test('standalone inventory has 165 operations and 512 cases', () => {
     'idea_issues.list',
     'idea_issues.search',
     'idea_issues.create',
+    'idea_issues.update',
+    'idea_issues.refresh',
+    'idea_issues.status_event',
+    'idea_issues.unlink',
   ]) {
     assert.ok(inventory.operations.includes(operation));
   }
 
-  assert.equal(inventory.cases.length, 512);
-  assert.equal(new Set(inventory.cases).size, 512);
+  assert.equal(inventory.cases.length, 520);
+  assert.equal(new Set(inventory.cases).size, 520);
   assert.deepEqual(
     [...inventory.cases],
     Array.from({ length: 132 }, (_, index) => `CORE-${String(index + 1).padStart(3, '0')}`).concat(
-      Array.from({ length: 380 }, (_, index) => `RES-${String(index + 1).padStart(3, '0')}`),
+      Array.from({ length: 388 }, (_, index) => `RES-${String(index + 1).padStart(3, '0')}`),
     ),
   );
   assert.deepEqual([...inventory.cases], [...EXPECTED_CASES]);
@@ -129,8 +133,8 @@ test('inventory loading rejects malformed and incomplete files', () => {
 
     assert.throws(() => loadInventory(incomplete), (error) => {
       assert.ok(error instanceof ParityError);
-      assert.match(error.message, /invalid .*expected 165 operations, found 1/);
-      assert.match(error.message, /expected 512 cases, found 0/);
+      assert.match(error.message, /invalid .*expected 169 operations, found 1/);
+      assert.match(error.message, /expected 520 cases, found 0/);
       return true;
     });
 
@@ -150,15 +154,15 @@ test('inventory loading rejects malformed and incomplete files', () => {
       stale,
       JSON.stringify({
         operations: loadInventory().operations,
-        cases: [...EXPECTED_CASES.slice(0, -1), 'RES-381'],
+        cases: [...EXPECTED_CASES.slice(0, -1), 'RES-389'],
       }),
     );
     assert.throws(
       () => loadInventory(stale),
       (error) => {
         assert.ok(error instanceof ParityError);
-        assert.match(error.message, /missing cases: RES-380/);
-        assert.match(error.message, /unexpected cases: RES-381/);
+        assert.match(error.message, /missing cases: RES-388/);
+        assert.match(error.message, /unexpected cases: RES-389/);
         return true;
       },
     );
@@ -364,7 +368,7 @@ test('discovery walks public methods on prototypes and nested namespaces', () =>
     Object.keys(discovered).sort(),
     [...inventory.operations].sort(),
   );
-  assert.equal(Object.keys(discovered).length, 165);
+  assert.equal(Object.keys(discovered).length, 169);
   assert.match(discovered['client.token_info'], /^FakeClient\.prototype\.tokenInfo$/);
   assert.ok(discovered['contacts.find_by']);
   assert.ok(discovered['ecommerce.stores.list']);
@@ -815,9 +819,17 @@ test('formatReport prints operation and case mappings with a summary', () => {
   assert.match(report, /RES-378 \| test=/);
   assert.match(report, /RES-379 \| test=/);
   assert.match(report, /RES-380 \| test=/);
+  assert.match(report, /RES-381 \| test=/);
+  assert.match(report, /RES-382 \| test=/);
+  assert.match(report, /RES-383 \| test=/);
+  assert.match(report, /RES-384 \| test=/);
+  assert.match(report, /RES-385 \| test=/);
+  assert.match(report, /RES-386 \| test=/);
+  assert.match(report, /RES-387 \| test=/);
+  assert.match(report, /RES-388 \| test=/);
   assert.match(
     report,
-    /SUMMARY: operations=165\/165; cases=512\/512; collected_tests=165/,
+    /SUMMARY: operations=169\/169; cases=520\/520; collected_tests=169/,
   );
   assert.match(report, /PARITY OK$/);
 });
@@ -1019,7 +1031,7 @@ test('CLI runs self-referenced synthetic package against explicit sorted tests',
     assert.match(result.stdout, /ecommerce\.stores\.list \| node=ecommerce\.stores\.list \| ref=/);
     assert.match(
       result.stdout,
-      /SUMMARY: operations=165\/165; cases=512\/512; collected_tests=165\nPARITY OK\n?$/,
+      /SUMMARY: operations=169\/169; cases=520\/520; collected_tests=169\nPARITY OK\n?$/,
     );
 
     writeFileSync(
@@ -1123,6 +1135,10 @@ test('CLI reports missing and unexpected public methods from the built package',
     'idea_issues.list',
     'idea_issues.search',
     'idea_issues.create',
+    'idea_issues.update',
+    'idea_issues.refresh',
+    'idea_issues.status_event',
+    'idea_issues.unlink',
   ]) {
     withCliFixture(
       inventory,
@@ -1172,7 +1188,7 @@ test('CLI fails on skipped, missing, duplicate and unexpected executed coverage'
       const result = runCli(dir);
       assert.equal(result.status, 1);
       assert.match(result.stderr, /^PARITY FAILED: /);
-      assert.match(result.stderr, /uncovered case: RES-380/);
+      assert.match(result.stderr, /uncovered case: RES-388/);
     },
   );
 
@@ -1273,6 +1289,10 @@ test('operation names map to lower camel case Node paths', () => {
     ['ideas.update', 'ideas.update'],
     ['ideas.status_preview', 'ideas.statusPreview'],
     ['ideas.change_status', 'ideas.changeStatus'],
+    ['idea_issues.update', 'ideaIssues.update'],
+    ['idea_issues.refresh', 'ideaIssues.refresh'],
+    ['idea_issues.status_event', 'ideaIssues.statusEvent'],
+    ['idea_issues.unlink', 'ideaIssues.unlink'],
     ['ecommerce.stores.list', 'ecommerce.stores.list'],
     ['ecommerce.variants.find', 'ecommerce.variants.find'],
   ]);

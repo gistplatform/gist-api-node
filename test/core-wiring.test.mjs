@@ -132,7 +132,7 @@ test("CORE-021 client exposes remaining resource readers with expected methods",
     newsCenters: ["find", "list"],
     newsItems: ["create", "delete", "find", "list", "update"],
     ideas: ["changeStatus", "create", "find", "list", "statusPreview", "update"],
-    ideaIssues: ["create", "list", "search"],
+    ideaIssues: ["create", "list", "refresh", "search", "statusEvent", "unlink", "update"],
     ticketTypes: ["find", "list"],
     ticketStates: ["list"],
     tickets: [

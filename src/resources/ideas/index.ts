@@ -167,6 +167,30 @@ export interface IdeaIssueCreateInput {
   [key: string]: unknown;
 }
 
+export interface IdeaIssueUpdateInput {
+  sync: boolean;
+  confirm: boolean;
+  [key: string]: unknown;
+}
+
+export interface IdeaIssueStatusEventInput {
+  delivery_id: string;
+  timestamp: number;
+  external_id: string;
+  state_type: string;
+  [key: string]: unknown;
+}
+
+export interface IdeaIssueStatusEventResult {
+  accepted: boolean;
+  [key: string]: unknown;
+}
+
+export interface IdeaIssueUnlinkInput {
+  confirm: boolean;
+  [key: string]: unknown;
+}
+
 export interface IdeaIssues {
   list(ideaId: string | number): Promise<IdeaIssuesResult>;
   search(
@@ -176,6 +200,25 @@ export interface IdeaIssues {
   create(
     ideaId: string | number,
     attrs: IdeaIssueCreateInput,
+  ): Promise<IdeaIssuesResult>;
+  update(
+    ideaId: string | number,
+    issueId: string | number,
+    attrs: IdeaIssueUpdateInput,
+  ): Promise<IdeaIssuesResult>;
+  refresh(
+    ideaId: string | number,
+    issueId: string | number,
+  ): Promise<IdeaIssuesResult>;
+  statusEvent(
+    ideaId: string | number,
+    issueId: string | number,
+    attrs: IdeaIssueStatusEventInput,
+  ): Promise<IdeaIssueStatusEventResult>;
+  unlink(
+    ideaId: string | number,
+    issueId: string | number,
+    attrs?: IdeaIssueUnlinkInput,
   ): Promise<IdeaIssuesResult>;
 }
 
@@ -306,6 +349,45 @@ export function createIdeasResources(transport: Transport): IdeasResources {
       return (await transport.request(
         "POST",
         path("ideas", validated, "issues"),
+        { body, expect: "issues" },
+      )) as IdeaIssuesResult;
+    },
+    async update(ideaId, issueId, attrs) {
+      const validatedIdea = requireId(ideaId, "idea_id");
+      const validatedIssue = requireId(issueId, "issue_id");
+      const body = mergeAttributes(attrs);
+      return (await transport.request(
+        "PATCH",
+        path("ideas", validatedIdea, "issues", validatedIssue),
+        { body, expect: "issues" },
+      )) as IdeaIssuesResult;
+    },
+    async refresh(ideaId, issueId) {
+      const validatedIdea = requireId(ideaId, "idea_id");
+      const validatedIssue = requireId(issueId, "issue_id");
+      return (await transport.request(
+        "POST",
+        path("ideas", validatedIdea, "issues", validatedIssue, "refresh"),
+        { expect: "issues" },
+      )) as IdeaIssuesResult;
+    },
+    async statusEvent(ideaId, issueId, attrs) {
+      const validatedIdea = requireId(ideaId, "idea_id");
+      const validatedIssue = requireId(issueId, "issue_id");
+      const body = mergeAttributes(attrs);
+      return (await transport.request(
+        "POST",
+        path("ideas", validatedIdea, "issues", validatedIssue, "status"),
+        { body, expect: "accepted" },
+      )) as IdeaIssueStatusEventResult;
+    },
+    async unlink(ideaId, issueId, attrs) {
+      const validatedIdea = requireId(ideaId, "idea_id");
+      const validatedIssue = requireId(issueId, "issue_id");
+      const body = mergeAttributes(attrs);
+      return (await transport.request(
+        "DELETE",
+        path("ideas", validatedIdea, "issues", validatedIssue),
         { body, expect: "issues" },
       )) as IdeaIssuesResult;
     },
