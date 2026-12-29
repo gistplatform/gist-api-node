@@ -207,13 +207,19 @@ export type {
   NewsItemsListParams,
 } from "./bindings/content.js";
 export type {
+  ConversationConvertToTicketInput,
   SupportResources,
   Ticket,
+  TicketActorFrom,
+  TicketContactIdentifier,
+  TicketCreateInput,
   TicketCreatedBy,
   TicketFilterBlock,
   TicketFilterCondition,
   TicketFilterQuery,
   TicketKind,
+  TicketMessageFrom,
+  TicketMessageInput,
   TicketOrder,
   TicketSort,
   TicketState,
@@ -228,6 +234,8 @@ export type {
   TicketsListParams,
   TicketsSearchParams,
   TicketTypeSummary,
+  TicketUpdateInput,
+  TicketWriteFields,
 } from "./bindings/support.js";
 export type {
   CommerceResources,

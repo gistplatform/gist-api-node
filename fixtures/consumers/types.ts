@@ -36,6 +36,7 @@ import {
   type ContactNote,
   type ContentResources,
   type Conversation,
+  type ConversationConvertToTicketInput,
   type ConversationFilterQuery,
   type CrmResources,
   type Deal,
@@ -58,8 +59,13 @@ import {
   type SupportResources,
   type Tag,
   type Ticket,
+  type TicketActorFrom,
+  type TicketContactIdentifier,
+  type TicketCreateInput,
   type TicketFilterQuery,
   type TicketKind,
+  type TicketMessageFrom,
+  type TicketMessageInput,
   type TicketOrder,
   type TicketSort,
   type TicketState,
@@ -71,6 +77,8 @@ import {
   type Tickets,
   type TicketsListParams,
   type TicketsSearchParams,
+  type TicketUpdateInput,
+  type TicketWriteFields,
   type TokenInfoResult,
 } from "@gistplatform/gist-api";
 
@@ -371,6 +379,55 @@ async function typeChecks(): Promise<void> {
     client.tickets.search(ticketFilter, ticketsSearchParams);
   const ticketSearchDefaultPage: Promise<Page<Ticket>> =
     client.tickets.search();
+  const ticketContact: TicketContactIdentifier = { email: "ada@example.com" };
+  const ticketMessageFrom: TicketMessageFrom = { type: "contact" };
+  const ticketMessage: TicketMessageInput = {
+    body: "I was charged twice",
+    from: ticketMessageFrom,
+  };
+  const ticketActor: TicketActorFrom = { type: "teammate", teammate_id: 5 };
+  const ticketWriteFields: TicketWriteFields = {
+    ticket_state_id: 3,
+    fields: { "14": "Size", "15": true },
+    skip_notifications: false,
+    from: ticketActor,
+  };
+  const ticketCreateInput: TicketCreateInput = {
+    ...ticketWriteFields,
+    ticket_type_id: 9,
+    title: "Refund",
+    contact: ticketContact,
+    message: ticketMessage,
+    teammate_id: 5,
+  };
+  const createdTicket: Promise<Ticket> = client.tickets.create(ticketCreateInput);
+  const internalTicket: Promise<Ticket> = client.tickets.create({
+    ticket_type_id: 10,
+    title: "Stock",
+    contact: { id: 42 },
+    conversation_id: 77,
+    team_assigned_id: null,
+    teammate_assigned_id: 5,
+    from: { type: "bot" },
+  });
+  const conversionInput: ConversationConvertToTicketInput = {
+    ticket_type_id: 9,
+    title: "Charged twice",
+    skip_notifications: false,
+    teammate_id: 5,
+  };
+  const convertedTicket: Promise<Ticket> =
+    client.conversations.convertToTicket(42, conversionInput);
+  const ticketUpdateInput: TicketUpdateInput = {
+    ...ticketWriteFields,
+    title: "Recount",
+    description: null,
+    company_id: 12,
+    fields: { "14": "Billing", "15": null, "16": 3, "17": false },
+    from: { type: "teammate", teammate_id: 5 },
+  };
+  const updatedTicket: Promise<Ticket> =
+    client.tickets.update(7, ticketUpdateInput);
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -437,6 +494,18 @@ async function typeChecks(): Promise<void> {
   void ticketsSearchParams;
   void ticketSearchPage;
   void ticketSearchDefaultPage;
+  void ticketContact;
+  void ticketMessageFrom;
+  void ticketMessage;
+  void ticketActor;
+  void ticketWriteFields;
+  void ticketCreateInput;
+  void createdTicket;
+  void internalTicket;
+  void conversionInput;
+  void convertedTicket;
+  void ticketUpdateInput;
+  void updatedTicket;
   void newsItem;
   void store;
   void storeInput;
@@ -573,6 +642,28 @@ async function typeChecks(): Promise<void> {
   void client.tickets.search([], { kind: "internal" });
   // @ts-expect-error tickets.search created_since must be a number
   void client.tickets.search([], { created_since: "1735000000" });
+  // @ts-expect-error tickets.create requires ticket_type_id
+  void client.tickets.create({ title: "Missing type", contact: { id: 1 } });
+  // @ts-expect-error tickets.create requires a contact identifier
+  void client.tickets.create({ ticket_type_id: 9, title: "Missing contact" });
+  // @ts-expect-error tickets.create contact needs id, user_id or email
+  void client.tickets.create({ ticket_type_id: 9, title: "Bad contact", contact: {} });
+  // @ts-expect-error tickets.create skip_notifications must be boolean
+  void client.tickets.create({ ticket_type_id: 9, title: "Bad flag", contact: { id: 1 }, skip_notifications: "false" });
+  // @ts-expect-error tickets.create requires attributes
+  void client.tickets.create();
+  // @ts-expect-error tickets.update requires a string or integer id
+  void client.tickets.update(true, { title: "Changed" });
+  // @ts-expect-error tickets.update fields must be an object map
+  void client.tickets.update(7, { fields: "bad" });
+  // @ts-expect-error tickets.update requires attributes
+  void client.tickets.update(7);
+  // @ts-expect-error conversations.convertToTicket requires ticket_type_id
+  void client.conversations.convertToTicket(42, {});
+  // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id
+  void client.conversations.convertToTicket(true, { ticket_type_id: 9 });
+  // @ts-expect-error conversations.convertToTicket requires attributes
+  void client.conversations.convertToTicket(42);
   // @ts-expect-error company create requires external_id or domain
   const missingCompanyKey: CompanyCreateInput = { name: "Acme" };
   // @ts-expect-error deal list status is constrained

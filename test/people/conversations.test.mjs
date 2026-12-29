@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { GistClient, Page, ServerError } from "@gistplatform/gist-api";
+import {
+  ApiError,
+  ConnectionError,
+  GistClient,
+  Page,
+  PermissionError,
+  ServerError,
+  UnprocessableEntityError,
+} from "@gistplatform/gist-api";
 import { createMockHttp } from "../helpers/mock-http.mjs";
 
 function makeClient(options = {}) {
@@ -584,6 +592,239 @@ test("RES-134 conversations.untag deletes tags with JSON body and unwraps conver
   const request = singleRequest(mock, "DELETE", "/conversations/5/tags");
   assert.equal(request.headers["content-type"], "application/json");
   assert.equal(request.text(), '{"message_id":1,"tag_id":2}');
+});
+
+test("RES-343 conversations.convertToTicket posts conversion attributes and unwraps the 201 ticket envelope [op:conversations.convert_to_ticket]", async (t) => {
+  const mock = createMockHttp(t);
+  const ticket = {
+    id: 7,
+    number: 42,
+    kind: "customer",
+    title: "Charged twice",
+    conversation_id: 42,
+    team_assigned_id: null,
+    teammate_assigned_id: null,
+  };
+  const payload = {
+    ticket_type_id: 9,
+    title: "Charged twice",
+    skip_notifications: false,
+    teammate_id: 5,
+  };
+  mock.on("POST", "/conversations/42/convert", {
+    status: 201,
+    body: { ticket },
+  });
+
+  const result = await makeClient().conversations.convertToTicket(42, payload);
+
+  assert.deepEqual(result, ticket);
+  const request = singleRequest(mock, "POST", "/conversations/42/convert");
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+});
+
+test("RES-344 conversations.convertToTicket keeps the existing ticket in a duplicate conversion's 409 error", async (t) => {
+  const mock = createMockHttp(t);
+  const ticket = {
+    id: 7,
+    number: 42,
+    kind: "customer",
+    title: "Charged twice",
+    conversation_id: 42,
+    team_assigned_id: null,
+    teammate_assigned_id: null,
+  };
+  const payload = { ticket_type_id: 9 };
+  mock.on("POST", "/conversations/42/convert", [
+    { status: 201, body: { ticket } },
+    { status: 409, body: { ticket } },
+  ]);
+  const client = makeClient();
+
+  const first = await client.conversations.convertToTicket(42, payload);
+
+  assert.deepEqual(first, ticket);
+  await assert.rejects(
+    () => client.conversations.convertToTicket(42, payload),
+    (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.constructor, ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.message, "HTTP 409");
+      assert.equal(typeof error.body, "string");
+      assert.deepEqual(JSON.parse(error.body), { ticket });
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 2);
+  assert.equal(mock.unexpected.length, 0);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path, request.text()]),
+    [
+      ["POST", "/conversations/42/convert", '{"ticket_type_id":9}'],
+      ["POST", "/conversations/42/convert", '{"ticket_type_id":9}'],
+    ],
+  );
+  assert.ok(
+    mock.requests.every(
+      (request) =>
+        request.headers.authorization === "Bearer tok" &&
+        request.headers["content-type"] === "application/json",
+    ),
+  );
+});
+
+test("conversation conversion rejects invalid conversation ids and non-object attributes before I/O", async (t) => {
+  const mock = createMockHttp(t);
+  const client = makeClient();
+  for (const [invalid, ErrorClass, message] of [
+    [null, TypeError, "conversation_id is required"],
+    [undefined, TypeError, "conversation_id is required"],
+    ["", RangeError, "conversation_id is required"],
+    [" ", RangeError, "conversation_id is required"],
+    [".", RangeError, "conversation_id is invalid"],
+    ["..", RangeError, "conversation_id is invalid"],
+  ]) {
+    await assert.rejects(
+      () => client.conversations.convertToTicket(invalid, { ticket_type_id: 9 }),
+      (error) => {
+        assert.ok(error instanceof ErrorClass);
+        assert.equal(error.message, message);
+        return true;
+      },
+    );
+  }
+  await assert.rejects(
+    () => client.conversations.convertToTicket(42, "bad"),
+    (error) => {
+      assert.ok(error instanceof TypeError);
+      assert.equal(error.message, "attributes must be an object");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 0);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("conversation conversion maps validation and scope denial with retries enabled", async (t) => {
+  const mock = createMockHttp(t);
+  const pauses = [];
+  const client = new GistClient({
+    accessToken: "tok",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const validationError = {
+    code: "not_valid",
+    field: "ticket_type_id",
+    value: null,
+    message: "Enter a ticket type.",
+  };
+  mock.on("POST", "/conversations/42/convert", [
+    { status: 422, body: { errors: [validationError] } },
+    {
+      status: 403,
+      body: { errors: [{ code: "action_forbidden", message: "Forbidden" }] },
+    },
+  ]);
+
+  await assert.rejects(
+    () =>
+      client.conversations.convertToTicket(42, {
+        ticket_type_id: "",
+      }),
+    (error) => {
+      assert.ok(error instanceof UnprocessableEntityError);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "not_valid");
+      assert.equal(error.message, "Enter a ticket type.");
+      assert.deepEqual(error.errors, [validationError]);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () =>
+      client.conversations.convertToTicket(42, {
+        ticket_type_id: 9,
+        title: "Denied",
+      }),
+    (error) => {
+      assert.ok(error instanceof PermissionError);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+      assert.equal(error.message, "Forbidden");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 2);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path]),
+    [
+      ["POST", "/conversations/42/convert"],
+      ["POST", "/conversations/42/convert"],
+    ],
+  );
+  assert.deepEqual(pauses, []);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("conversation conversion does not retry after a lost response or 503 with retries enabled", async (t) => {
+  const mock = createMockHttp(t);
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const pauses = [];
+  const client = new GistClient({
+    accessToken: "tok",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  mock.on("POST", "/conversations/42/convert", () => ({
+    fail: timeout,
+    phase: "request",
+  }));
+
+  await assert.rejects(
+    () => client.conversations.convertToTicket(42, { ticket_type_id: 9 }),
+    (error) => {
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.requests[0].method, "POST");
+  assert.equal(mock.requests[0].path, "/conversations/42/convert");
+  assert.equal(mock.requests[0].text(), '{"ticket_type_id":9}');
+  assert.deepEqual(pauses, []);
+  assert.equal(mock.unexpected.length, 0);
+
+  const unavailable = createMockHttp(t);
+  const secondClient = new GistClient({
+    accessToken: "tok",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  unavailable.on("POST", "/conversations/43/convert", {
+    status: 503,
+    body: { status: "error", errors: "Unavailable" },
+  });
+
+  await assert.rejects(
+    () => secondClient.conversations.convertToTicket(43, { ticket_type_id: 9 }),
+    (error) => {
+      assert.ok(error instanceof ServerError);
+      assert.equal(error.status, 503);
+      assert.equal(error.message, "Unavailable");
+      return true;
+    },
+  );
+  assert.equal(unavailable.requests.length, 1);
+  assert.equal(unavailable.requests[0].method, "POST");
+  assert.equal(unavailable.requests[0].path, "/conversations/43/convert");
+  assert.deepEqual(pauses, []);
+  assert.equal(unavailable.unexpected.length, 0);
 });
 
 test("a non-serializable search cannot become an unfiltered request", async (t) => {

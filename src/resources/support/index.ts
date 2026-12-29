@@ -1,4 +1,4 @@
-import { path, requireId, unwrap } from "../../helpers.js";
+import { mergeAttributes, path, requireId, unwrap } from "../../helpers.js";
 import { Page } from "../../page.js";
 import type { Transport } from "../../transport.js";
 
@@ -133,6 +133,72 @@ export interface TicketFilterBlock {
 
 export type TicketFilterQuery = TicketFilterBlock[];
 
+interface TicketContactFields {
+  id?: string | number;
+  user_id?: string | number;
+  email?: string;
+  [key: string]: unknown;
+}
+
+export type TicketContactIdentifier = TicketContactFields &
+  (
+    | { id: string | number }
+    | { user_id: string | number }
+    | { email: string }
+  );
+
+export interface TicketMessageFrom {
+  type?: "contact" | "teammate" | "bot" | string;
+  id?: string | number;
+  user_id?: string | number;
+  email?: string;
+  teammate_id?: number;
+  [key: string]: unknown;
+}
+
+export interface TicketMessageInput {
+  body: string;
+  from: TicketMessageFrom;
+  [key: string]: unknown;
+}
+
+export interface TicketActorFrom {
+  type?: "bot" | "teammate" | string;
+  email?: string;
+  teammate_id?: number;
+  [key: string]: unknown;
+}
+
+export interface TicketWriteFields {
+  ticket_type_id?: number;
+  ticket_state_id?: number;
+  company_id?: number | null;
+  title?: string;
+  description?: string | null;
+  fields?: Record<string, unknown>;
+  skip_notifications?: boolean;
+  teammate_id?: number;
+  email?: string;
+  from?: TicketActorFrom;
+  [key: string]: unknown;
+}
+
+export interface TicketCreateInput extends TicketWriteFields {
+  ticket_type_id: number;
+  title: string;
+  contact: TicketContactIdentifier;
+  message?: TicketMessageInput;
+  conversation_id?: number;
+  team_assigned_id?: number | null;
+  teammate_assigned_id?: number | null;
+}
+
+export interface ConversationConvertToTicketInput extends TicketWriteFields {
+  ticket_type_id: number;
+}
+
+export interface TicketUpdateInput extends TicketWriteFields {}
+
 export interface TicketTypes {
   list(params?: TicketTypesListParams): Promise<Page<TicketType>>;
   find(id: string | number, params?: TicketTypesFindParams): Promise<TicketType>;
@@ -149,6 +215,8 @@ export interface Tickets {
     filterQuery?: TicketFilterQuery | null,
     params?: TicketsSearchParams,
   ): Promise<Page<Ticket>>;
+  create(attrs: TicketCreateInput): Promise<Ticket>;
+  update(id: string | number, attrs: TicketUpdateInput): Promise<Ticket>;
 }
 
 export interface SupportResources {
@@ -243,6 +311,22 @@ export function createSupportResources(transport: Transport): SupportResources {
         method: "POST",
         body: requestBody,
       });
+    },
+    async create(attrs) {
+      const body = await transport.request("POST", "/tickets", {
+        body: mergeAttributes(attrs),
+        expect: "ticket",
+      });
+      return unwrap(body, "ticket") as Ticket;
+    },
+    async update(id, attrs) {
+      const validated = requireId(id);
+      const body = await transport.request(
+        "PATCH",
+        path("tickets", validated),
+        { body: mergeAttributes(attrs), expect: "ticket" },
+      );
+      return unwrap(body, "ticket") as Ticket;
     },
   };
 

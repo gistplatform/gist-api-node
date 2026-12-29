@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   AuthenticationError,
   BadRequestError,
+  ConnectionError,
   GistClient,
   NotFoundError,
   Page,
@@ -933,6 +934,436 @@ test("ticket reads raise UnprocessableEntityError for HTTP 200 error bodies with
   }
   assert.equal(mock.requests.length, 5);
   assert.equal(mock.unexpected.length, 0);
+});
+
+test("RES-341 tickets.create posts a customer ticket with contact, message, actor and fields and unwraps the 201 ticket envelope [op:tickets.create]", async (t) => {
+  const mock = createMockHttp(t);
+  const customerTicket = {
+    ...ticket,
+    id: 7,
+    kind: "customer",
+    title: "Refund",
+    description: "Charged twice",
+    company_id: 12,
+    team_assigned_id: null,
+    linked_conversation_id: null,
+  };
+  const fields = { "14": "Size", "15": true };
+  const payload = {
+    ticket_type_id: 9,
+    ticket_state_id: 3,
+    company_id: 12,
+    title: "Refund",
+    description: "Charged twice",
+    fields,
+    skip_notifications: false,
+    contact: { email: "ada@example.com" },
+    message: { body: "I was charged twice", from: { type: "contact" } },
+    teammate_id: 5,
+  };
+  mock.on("POST", "/tickets", {
+    status: 201,
+    body: { ticket: customerTicket },
+  });
+
+  const result = await makeClient().tickets.create(payload);
+
+  assert.deepEqual(result, customerTicket);
+  assert.deepEqual(fields, { "14": "Size", "15": true });
+  assert.deepEqual(payload.fields, { "14": "Size", "15": true });
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "POST");
+  assert.equal(request.path, "/tickets");
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+});
+
+test("RES-342 tickets.create creates internal tickets with omitted and explicit null team and a customer message from a teammate", async (t) => {
+  const mock = createMockHttp(t);
+  const internalTicket = {
+    ...ticket,
+    id: 8,
+    title: "Stock",
+    team_assigned_id: 6,
+    teammate_assigned_id: 5,
+  };
+  const nullTeamTicket = {
+    ...internalTicket,
+    id: 9,
+    team_assigned_id: null,
+  };
+  const customerTicket = {
+    ...ticket,
+    id: 10,
+    kind: "customer",
+    title: "Follow up",
+    team_assigned_id: null,
+    teammate_assigned_id: null,
+  };
+  const internal = {
+    ticket_type_id: 10,
+    title: "Stock",
+    contact: { id: 42 },
+    conversation_id: 77,
+    teammate_assigned_id: 5,
+    from: { type: "bot" },
+  };
+  const explicitNull = {
+    ticket_type_id: 10,
+    title: "Stock",
+    contact: { id: 42 },
+    conversation_id: 77,
+    team_assigned_id: null,
+    teammate_assigned_id: 5,
+    from: { type: "bot" },
+  };
+  const teammateMessage = {
+    ticket_type_id: 9,
+    title: "Follow up",
+    contact: { user_id: "buyer-1" },
+    message: {
+      body: "We are on it",
+      from: { type: "teammate", email: "ada@example.com" },
+    },
+    email: "ada@example.com",
+    skip_notifications: false,
+  };
+  mock.on("POST", "/tickets", [
+    { status: 201, body: { ticket: internalTicket } },
+    { status: 201, body: { ticket: nullTeamTicket } },
+    { status: 201, body: { ticket: customerTicket } },
+  ]);
+  const client = makeClient();
+
+  const first = await client.tickets.create(internal);
+  const second = await client.tickets.create(explicitNull);
+  const third = await client.tickets.create(teammateMessage);
+
+  assert.equal(first.team_assigned_id, 6);
+  assert.equal(second.team_assigned_id, null);
+  assert.deepEqual(third, customerTicket);
+  assert.equal(mock.requests.length, 3);
+  assert.equal(mock.unexpected.length, 0);
+  assert.deepEqual(
+    mock.requests.map((request) => request.text()),
+    [internal, explicitNull, teammateMessage].map((payload) =>
+      JSON.stringify(payload),
+    ),
+  );
+  assert.equal(mock.requests[0].json().hasOwnProperty("team_assigned_id"), false);
+  assert.equal(mock.requests[1].json().hasOwnProperty("team_assigned_id"), true);
+  assert.equal(mock.requests[1].json().team_assigned_id, null);
+  assert.ok(
+    mock.requests.every(
+      (request) =>
+        request.method === "POST" &&
+        request.path === "/tickets" &&
+        request.headers.authorization === "Bearer tok" &&
+        request.headers["content-type"] === "application/json",
+    ),
+  );
+});
+
+test("RES-345 tickets.update patches ticket attributes and unwraps the ticket envelope [op:tickets.update]", async (t) => {
+  const mock = createMockHttp(t);
+  const payload = {
+    title: "Recount",
+    description: null,
+    company_id: 12,
+    ticket_state_id: 3,
+    ticket_type_id: 9,
+    from: { type: "bot" },
+  };
+  const updated = {
+    ...ticket,
+    title: "Recount",
+    description: null,
+    company_id: 12,
+    ticket_state_id: 3,
+  };
+  mock.on("PATCH", "/tickets/7", {
+    status: 200,
+    body: { ticket: updated },
+  });
+
+  const result = await makeClient().tickets.update(7, payload);
+
+  assert.deepEqual(result, updated);
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "PATCH");
+  assert.equal(request.path, "/tickets/7");
+  assert.equal(request.headers.authorization, "Bearer tok");
+  assert.equal(request.headers["content-type"], "application/json");
+  assert.equal(request.text(), JSON.stringify(payload));
+});
+
+test("RES-346 tickets.update preserves false skip_notifications and custom fields without adding contact, message or assignment overrides", async (t) => {
+  const mock = createMockHttp(t);
+  const fields = { "14": "Billing", "15": null, "16": 3, "17": false };
+  const payload = {
+    title: "Recount",
+    fields,
+    skip_notifications: false,
+    from: { type: "teammate", teammate_id: 5 },
+  };
+  const updated = { ...ticket, title: "Recount" };
+  mock.on("PATCH", "/tickets/7", {
+    status: 200,
+    body: { ticket: updated },
+  });
+
+  const result = await makeClient().tickets.update(7, payload);
+
+  assert.deepEqual(result, updated);
+  assert.deepEqual(fields, { "14": "Billing", "15": null, "16": 3, "17": false });
+  assert.deepEqual(payload.fields, {
+    "14": "Billing",
+    "15": null,
+    "16": 3,
+    "17": false,
+  });
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.unexpected.length, 0);
+  const request = mock.requests[0];
+  assert.equal(request.method, "PATCH");
+  assert.equal(request.path, "/tickets/7");
+  assert.equal(request.text(), JSON.stringify(payload));
+  const body = request.json();
+  assert.equal(body.skip_notifications, false);
+  assert.deepEqual(body.fields, {
+    "14": "Billing",
+    "15": null,
+    "16": 3,
+    "17": false,
+  });
+  for (const forbidden of [
+    "contact",
+    "message",
+    "conversation_id",
+    "team_assigned_id",
+    "teammate_assigned_id",
+  ]) {
+    assert.equal(forbidden in body, false);
+  }
+});
+
+test("ticket writes reject invalid ids and non-object attributes before I/O", async (t) => {
+  const mock = createMockHttp(t);
+  const client = makeClient();
+  for (const [invalid, ErrorClass, message] of [
+    [null, TypeError, "id is required"],
+    [undefined, TypeError, "id is required"],
+    ["", RangeError, "id is required"],
+    [" ", RangeError, "id is required"],
+    [".", RangeError, "id is invalid"],
+    ["..", RangeError, "id is invalid"],
+  ]) {
+    await rejectsWith(
+      () => client.tickets.update(invalid, { title: "Changed" }),
+      ErrorClass,
+      message,
+    );
+  }
+  await rejectsWith(
+    () => client.tickets.create("bad"),
+    TypeError,
+    "attributes must be an object",
+  );
+  await rejectsWith(
+    () => client.tickets.update(7, "bad"),
+    TypeError,
+    "attributes must be an object",
+  );
+  assert.equal(mock.requests.length, 0);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket create and update map validation and scope denial with retries enabled", async (t) => {
+  const mock = createMockHttp(t);
+  const pauses = [];
+  const client = new GistClient({
+    accessToken: "tok",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const validationError = {
+    code: "not_valid",
+    field: "title",
+    value: null,
+    message: "Enter a title.",
+  };
+  const forbidden = {
+    errors: [{ code: "action_forbidden", message: "Forbidden" }],
+  };
+  mock.on("POST", "/tickets", [
+    {
+      status: 422,
+      body: { errors: [validationError] },
+    },
+    { status: 403, body: forbidden },
+  ]);
+  mock.on("PATCH", "/tickets/7", [
+    {
+      status: 422,
+      body: { errors: [validationError] },
+    },
+    { status: 403, body: forbidden },
+  ]);
+
+  await assert.rejects(
+    () =>
+      client.tickets.create({
+        ticket_type_id: 9,
+        title: "",
+        contact: { id: 42 },
+      }),
+    (error) => {
+      assert.ok(error instanceof UnprocessableEntityError);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "not_valid");
+      assert.equal(error.message, "Enter a title.");
+      assert.deepEqual(error.errors, [validationError]);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () =>
+      client.tickets.create({
+        ticket_type_id: 9,
+        title: "Denied",
+        contact: { id: 42 },
+      }),
+    (error) => {
+      assert.ok(error instanceof PermissionError);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+      assert.equal(error.message, "Forbidden");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.update(7, { title: "" }),
+    (error) => {
+      assert.ok(error instanceof UnprocessableEntityError);
+      assert.equal(error.status, 422);
+      assert.equal(error.code, "not_valid");
+      assert.equal(error.message, "Enter a title.");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.update(7, { title: "Denied" }),
+    (error) => {
+      assert.ok(error instanceof PermissionError);
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "action_forbidden");
+      assert.equal(error.message, "Forbidden");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 4);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path]),
+    [
+      ["POST", "/tickets"],
+      ["POST", "/tickets"],
+      ["PATCH", "/tickets/7"],
+      ["PATCH", "/tickets/7"],
+    ],
+  );
+  assert.deepEqual(pauses, []);
+  assert.equal(mock.unexpected.length, 0);
+});
+
+test("ticket create and update do not retry after a lost response or 503 with retries enabled", async (t) => {
+  const mock = createMockHttp(t);
+  const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+  const pauses = [];
+  const client = new GistClient({
+    accessToken: "tok",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  mock.on("POST", "/tickets", () => ({ fail: timeout, phase: "request" }));
+  mock.on("PATCH", "/tickets/7", () => ({ fail: timeout, phase: "request" }));
+
+  const createAttrs = {
+    ticket_type_id: 9,
+    title: "Lost",
+    contact: { id: 42 },
+  };
+  await assert.rejects(
+    () => client.tickets.create(createAttrs),
+    (error) => {
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => client.tickets.update(7, { title: "Lost" }),
+    (error) => {
+      assert.ok(error instanceof ConnectionError);
+      assert.equal(error.cause, timeout);
+      assert.equal(error.message, "read timeout: timed out");
+      return true;
+    },
+  );
+  assert.equal(mock.requests.length, 2);
+  assert.deepEqual(
+    mock.requests.map((request) => [request.method, request.path]),
+    [
+      ["POST", "/tickets"],
+      ["PATCH", "/tickets/7"],
+    ],
+  );
+  assert.deepEqual(pauses, []);
+  assert.equal(mock.unexpected.length, 0);
+
+  const unavailable = createMockHttp(t);
+  const secondClient = new GistClient({
+    accessToken: "tok",
+    maxRetries: 2,
+    pause: (seconds) => pauses.push(seconds),
+  });
+  const serverError = { status: 503, body: { status: "error", errors: "Unavailable" } };
+  unavailable.on("POST", "/tickets", serverError);
+  unavailable.on("PATCH", "/tickets/8", serverError);
+
+  await assert.rejects(
+    () => secondClient.tickets.create(createAttrs),
+    (error) => {
+      assert.ok(error instanceof ServerError);
+      assert.equal(error.status, 503);
+      assert.equal(error.message, "Unavailable");
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => secondClient.tickets.update(8, { title: "Unavailable" }),
+    (error) => {
+      assert.ok(error instanceof ServerError);
+      assert.equal(error.status, 503);
+      assert.equal(error.message, "Unavailable");
+      return true;
+    },
+  );
+  assert.equal(unavailable.requests.length, 2);
+  assert.deepEqual(
+    unavailable.requests.map((request) => [request.method, request.path]),
+    [
+      ["POST", "/tickets"],
+      ["PATCH", "/tickets/8"],
+    ],
+  );
+  assert.deepEqual(pauses, []);
+  assert.equal(unavailable.unexpected.length, 0);
 });
 
 test("ticket reads retry GET 503 once", async (t) => {

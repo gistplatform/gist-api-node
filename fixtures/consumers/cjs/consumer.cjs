@@ -57,6 +57,9 @@ assert.equal(typeof client.ticketStates.list, "function");
 assert.equal(typeof client.tickets.list, "function");
 assert.equal(typeof client.tickets.find, "function");
 assert.equal(typeof client.tickets.search, "function");
+assert.equal(typeof client.tickets.create, "function");
+assert.equal(typeof client.tickets.update, "function");
+assert.equal(typeof client.conversations.convertToTicket, "function");
 assert.equal(typeof client.ecommerce.orders.update, "function");
 
 const notFound = ApiError.fromResponse({
