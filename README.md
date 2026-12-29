@@ -806,14 +806,18 @@ await client.ideaIssues.update(42, 7, { sync: false, confirm: true });
 // Re-read the provider for one link; refresh takes no attributes and sends no body
 const refreshed = await client.ideaIssues.refresh(42, 7);
 
-// Submit a caller-owned status event with the linked provider application's OAuth client
+// Use a separate OAuth client for the linked provider application.
 const providerClient = new GistClient({ accessToken: "oauth-provider-token" });
-const accepted = await providerClient.ideaIssues.statusEvent(42, 7, {
-  delivery_id: "123e4567-e89b-12d3-a456-426614174000",
-  timestamp: 1800000000,
+// Create this payload once per event. Reuse it unchanged for any retry.
+// The server accepts timestamps within 300 seconds of its current time.
+const { randomUUID } = await import("node:crypto");
+const statusEvent = {
+  delivery_id: randomUUID(),
+  timestamp: Math.floor(Date.now() / 1000),
   external_id: "ext-7",
   state_type: "completed",
-});
+};
+const accepted = await providerClient.ideaIssues.statusEvent(42, 7, statusEvent);
 
 // Unlink with explicit confirmation in the DELETE JSON body, never in the query string
 const remaining = await client.ideaIssues.unlink(42, 7, { confirm: true });
