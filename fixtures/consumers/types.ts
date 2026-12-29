@@ -599,6 +599,8 @@ function checkWireFields(client: GistClient, order: EcommerceOrder, article: Art
 void checkWireFields;
 
 function checkTicketFields(client: GistClient, ticket: Ticket): void {
+  const withoutCreator: Ticket = { ...ticket, created_by: null };
+  void withoutCreator;
   const kind: TicketKind = ticket.kind;
   const description: string | null = ticket.description;
   const ticketTypeId: number = ticket.ticket_type.id;

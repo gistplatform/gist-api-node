@@ -71,7 +71,7 @@ export interface Ticket {
   ticket_type: TicketTypeSummary;
   ticket_state: TicketState;
   fields: unknown[];
-  created_by: TicketCreatedBy;
+  created_by: TicketCreatedBy | null;
   url: string;
   contact: Record<string, unknown> | null;
   team_assigned_id: number | null;
