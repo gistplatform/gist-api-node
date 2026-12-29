@@ -70,6 +70,102 @@ export interface IdeaChangeStatusInput {
   [key: string]: unknown;
 }
 
+export type IdeaIssueProviderName =
+  | "linear"
+  | "github"
+  | "jira"
+  | `app-${number}`;
+
+export type IdeaIssueExternalProvider = `app-${number}`;
+
+export interface IdeaIssue {
+  id: number;
+  provider: string;
+  identifier: string;
+  title: string;
+  url?: string;
+  state: string;
+  state_type?: string;
+  sync: boolean;
+  updated_at?: string;
+  external_id?: string;
+  disconnected?: boolean;
+  [key: string]: unknown;
+}
+
+export interface IdeaIssueProvider {
+  provider: string;
+  name: string;
+  revision: string;
+  states: string[];
+  enabled: boolean;
+  mapping: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface IdeaIssueGithubDestination {
+  repository: string;
+  repository_id: string;
+  visibility: string;
+  [key: string]: unknown;
+}
+
+export interface IdeaIssueJiraDestination {
+  site_id: string;
+  project_id: string;
+  project_name: string;
+  issue_type_id: string;
+  issue_type_name: string;
+  create_enabled: boolean;
+  required_fields: unknown[];
+  revision: string;
+  [key: string]: unknown;
+}
+
+export interface IdeaIssuesResult {
+  issues: IdeaIssue[];
+  providers?: IdeaIssueProvider[];
+  github_destination?: IdeaIssueGithubDestination;
+  jira_destination?: IdeaIssueJiraDestination;
+  [key: string]: unknown;
+}
+
+export interface IdeaIssueSearchInput {
+  provider: IdeaIssueExternalProvider;
+  query: string;
+  [key: string]: unknown;
+}
+
+export interface IdeaIssueCreateInput {
+  provider?: IdeaIssueProviderName;
+  projects_developer_app_id?: string | number;
+  identifier?: string;
+  title?: string;
+  request_id?: string;
+  confirm?: boolean;
+  destination?: string;
+  github_revision?: string;
+  repository?: string;
+  repository_id?: string;
+  visibility?: string;
+  jira_revision?: string;
+  fields?: Record<string, string | number>;
+  provider_revision?: string;
+  [key: string]: unknown;
+}
+
+export interface IdeaIssues {
+  list(ideaId: string | number): Promise<IdeaIssuesResult>;
+  search(
+    ideaId: string | number,
+    attrs: IdeaIssueSearchInput,
+  ): Promise<IdeaIssuesResult>;
+  create(
+    ideaId: string | number,
+    attrs: IdeaIssueCreateInput,
+  ): Promise<IdeaIssuesResult>;
+}
+
 export interface Ideas {
   list(params?: IdeaListParams): Promise<Page<Idea>>;
   find(id: string | number): Promise<Idea>;
@@ -87,6 +183,7 @@ export interface Ideas {
 
 export interface IdeasResources {
   readonly ideas: Ideas;
+  readonly ideaIssues: IdeaIssues;
 }
 
 async function getEnvelope<T>(
@@ -172,5 +269,34 @@ export function createIdeasResources(transport: Transport): IdeasResources {
     },
   };
 
-  return { ideas };
+  const ideaIssues: IdeaIssues = {
+    async list(ideaId) {
+      const validated = requireId(ideaId, "idea_id");
+      return (await transport.request(
+        "GET",
+        path("ideas", validated, "issues"),
+        { expect: "issues" },
+      )) as IdeaIssuesResult;
+    },
+    async search(ideaId, attrs) {
+      const validated = requireId(ideaId, "idea_id");
+      const body = mergeAttributes(attrs);
+      return (await transport.request(
+        "POST",
+        path("ideas", validated, "issues", "search"),
+        { body, expect: "issues" },
+      )) as IdeaIssuesResult;
+    },
+    async create(ideaId, attrs) {
+      const validated = requireId(ideaId, "idea_id");
+      const body = mergeAttributes(attrs);
+      return (await transport.request(
+        "POST",
+        path("ideas", validated, "issues"),
+        { body, expect: "issues" },
+      )) as IdeaIssuesResult;
+    },
+  };
+
+  return { ideas, ideaIssues };
 }

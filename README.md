@@ -1,6 +1,6 @@
 # @gistplatform/gist-api
 
-The official Node.js server client for the [Gist API](https://developers.getgist.com/): contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, notes, deals and pipelines, help center articles and collections, article redirects, ideas, tickets, news, file uploads and ecommerce.
+The official Node.js server client for the [Gist API](https://developers.getgist.com/): contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams, teammates, companies, company properties, notes, deals and pipelines, help center articles and collections, article redirects, ideas and idea issue links, tickets, news, file uploads and ecommerce.
 
 Node.js 22+ server client. It uses the built-in `node:http` and `node:https` modules, has zero runtime dependencies, ships strict TypeScript declarations, and provides both ESM `import` and CommonJS `require` entry points.
 
@@ -28,6 +28,7 @@ Node.js 22+ server client. It uses the built-in `node:http` and `node:https` mod
 - [Article redirects](#article-redirects)
 - [Help center contents](#help-center-contents)
 - [Ideas](#ideas)
+- [Idea issue links](#idea-issue-links)
 - [Tickets](#tickets)
 - [Assets](#assets)
 - [News](#news)
@@ -135,7 +136,7 @@ Request details:
 
 This is a server-side SDK. Keep `accessToken` in server configuration or a secret manager and read it inside the server process, for example from `process.env.GIST_API_KEY`. Never embed the token in browser or client-side JavaScript, logs, error reports or diagnostics, and never send it in a URL. Use a read-only API key for read-only workloads and a full API key for writes; isolate credentials and client instances per workspace or workload.
 
-Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). Read-only API keys allow GET requests and the POST searches the server allowlists, including `POST /conversations/search` and `POST /tickets/search`; other POST, PATCH or DELETE requests return HTTP 403 `PermissionError`.
+Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). Read-only API keys allow GET requests and the POST searches the server allowlists, including `POST /conversations/search`, `POST /tickets/search` and `POST /ideas/:idea_id/issues/search`; other POST, PATCH or DELETE requests return HTTP 403 `PermissionError`.
 
 OAuth access tokens work only on the resources an app's scopes cover; elsewhere the API returns HTTP 401 `AuthenticationError`.
 
@@ -148,6 +149,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `teams`, `teammates` | Yes |
 | `ticketTypes`, `ticketStates`, `tickets` | Yes, with the `read_tickets` scope for reads and `write_tickets` for writes |
 | `ideas` | Yes, with `read_ideas` for list/find, `write_ideas` for create/update and `publish_feedback` for status preview/change |
+| `ideaIssues` | Yes, with `read_ideas` for list/search and `write_ideas` for create |
 | `client.tokenInfo` | Yes, with any valid token |
 | Everything else: `contacts.batchStatus`, `contacts.companies`, `contacts.addCompany`, `contacts.removeCompany`, `events.track`, subscription types, segments, forms, campaigns, companies, company properties, contact notes, company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items and ecommerce | No: API key only |
 
@@ -717,6 +719,90 @@ try {
 
 `ideas.list` and `ideas.find` require the `read_ideas` OAuth scope or a workspace API key (read-only keys can read). `ideas.create` and `ideas.update` require `write_ideas` or a full workspace API key; `ideas.statusPreview` and `ideas.changeStatus` require `publish_feedback` or a full workspace API key (read-only keys receive `403 PermissionError`). `ideas.list` returns a `Page` of visible ideas with `total_count` and `pages`; filters are `q` and `status` and page links retain them. `title` is required to create and trimmed by the server; explicit `description: null` clears the description on update while omission keeps it. Status calls use the idea id throughout, never a post id or post `version`: preview returns `review` without changing data, and `changeStatus` requires repeating `status`, the optional `update_both` boolean (explicit `false` preserved) and the caller-approved `review`. A stale review raises a plain `ApiError` with status 409; preview again and ask the caller before submitting a fresh change (the client never refreshes or resubmits it). `update_both: true` needs a linked published post with sync disabled. Writes are never retried after an uncertain delivery, read timeout, reset or 5xx. Invalid idea IDs and non-object attributes fail locally before any request.
 
+## Idea issue links
+
+```js
+// List linked issues and the provider/destination metadata (whole response, no paging)
+const result = await client.ideaIssues.list(42);
+result.issues;
+result.providers;
+result.github_destination;
+result.jira_destination;
+
+// Search a connected external provider (read-only keys may search)
+await client.ideaIssues.search(42, { provider: "app-27", query: "Export reports" });
+
+// Alternatives: link an existing issue (Linear by default; GitHub accepts #8, repo#8 or an issue URL)
+await client.ideaIssues.create(42, { identifier: "ENG-7" });
+await client.ideaIssues.create(42, {
+  provider: "github",
+  identifier: "#8",
+  github_revision: "gh-revision",
+});
+
+// Alternatives: create a new issue after caller approval; supply request_id and confirm: true yourself
+await client.ideaIssues.create(42, {
+  title: "Export reports",
+  request_id: "create-1",
+  confirm: true,
+});
+await client.ideaIssues.create(42, {
+  provider: "linear",
+  title: "Export reports",
+  request_id: "linear-1",
+  confirm: true,
+  destination: "linear-destination",
+  projects_developer_app_id: 9,
+});
+
+// GitHub creation uses the strings from github_destination
+const github = (await client.ideaIssues.list(42)).github_destination;
+if (github) {
+  await client.ideaIssues.create(42, {
+    provider: "github",
+    title: "Export reports",
+    request_id: "gh-1",
+    confirm: true,
+    repository: github.repository,
+    repository_id: github.repository_id,
+    visibility: github.visibility,
+  });
+}
+
+// Jira links and creation need confirm: true and jira_revision; fields are scalar values keyed by field ID
+await client.ideaIssues.create(42, {
+  provider: "jira",
+  identifier: "ENG-7",
+  jira_revision: "jira-revision",
+  confirm: true,
+});
+await client.ideaIssues.create(42, {
+  provider: "jira",
+  title: "Export reports",
+  request_id: "jira-1",
+  confirm: true,
+  jira_revision: "jira-revision",
+  fields: { priority: "3", customfield_1: 2.5 },
+});
+
+// External providers (provider "app-N") need confirm: true and provider_revision
+await client.ideaIssues.create(42, {
+  provider: "app-27",
+  identifier: "stable-id",
+  provider_revision: "provider-revision",
+  confirm: true,
+});
+await client.ideaIssues.create(42, {
+  provider: "app-27",
+  title: "Export reports",
+  request_id: "app-1",
+  confirm: true,
+  provider_revision: "provider-revision",
+});
+```
+
+`ideaIssues.list` and `ideaIssues.search` require the `read_ideas` OAuth scope or a workspace API key (read-only keys can list and search); `ideaIssues.create` requires `write_ideas` or a full workspace API key. All three return the complete response body as an object validated by the `issues` marker, without envelope unwrapping or paging: `list` and `create` preserve `issues`, `providers`, `github_destination`, `jira_destination` and unknown keys; the `create` examples above are alternatives for one call, not a sequence. `search` takes only `provider` (an external `app-N` id) and `query`. `create` is one operation for both linking an existing issue (via `identifier`) and creating a new issue (via `title` and a caller-owned `request_id`), and returns the updated list result. `confirm: true` is required on every creation and on Jira and external links; Linear and GitHub links reject it, and the client never adds or infers confirmation. Pass `confirm: true` and `request_id` only after the caller approves the exact action. GitHub creation requires the `repository`, `repository_id` and `visibility` strings returned in `github_destination`; GitHub links may include `github_revision`. Jira links and creation require `jira_revision`, and Jira creation takes `fields` keyed by field ID with scalar string or number values. External links and creation require `provider_revision` from the provider metadata. Stale revisions, changed destinations or connections and reused `request_id` values with a different payload raise a plain `ApiError` with status 409 and message `Check the linked issues and request ID`. Writes and `search` are never retried after an uncertain delivery, read timeout, reset or 5xx; `list` follows the GET retry rules. Invalid idea IDs and non-object attributes fail locally before any request.
+
 ## Tickets
 
 ```js
@@ -1146,7 +1232,7 @@ The package ships strict TypeScript declarations and dual ESM/CommonJS builds:
 - `import { GistClient } from "@gistplatform/gist-api"` loads the ESM build with its `.d.ts`.
 - `require("@gistplatform/gist-api")` loads the CommonJS build with its `.d.ts`.
 - Both entry points expose the same named runtime exports: `GistClient`, `Page`, `GistError`, `ConnectionError`, `ApiError`, `BadRequestError`, `AuthenticationError`, `PermissionError`, `NotFoundError`, `UnprocessableEntityError`, `RateLimitError`, `ServerError` and `DEFAULT_BASE_URL`.
-- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationConvertToTicketInput`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Idea`, `IdeaCreateInput`, `IdeaUpdateInput`, `IdeaStatus`, `IdeaStatusPreview`, `IdeaStatusPreviewInput`, `IdeaChangeStatusInput`, `IdeaListParams`, `Ideas`, `Ticket`, `TicketActorFrom`, `TicketAddNoteInput`, `TicketAssigneeType`, `TicketAssignInput`, `TicketChangeStatusInput`, `TicketContactIdentifier`, `TicketCreateInput`, `TicketDeleteInput`, `TicketFilterQuery`, `TicketLinkInput`, `TicketMessage`, `TicketMessageAuthor`, `TicketMessageFrom`, `TicketMessageInput`, `TicketMessagesParams`, `TicketShareInput`, `TicketStatus`, `TicketType`, `TicketState`, `TicketsListParams`, `TicketsSearchParams`, `TicketUnlinkInput`, `TicketUpdateInput`, `TicketWriteFields`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
+- Request and result types are exported from the package root as type-only exports, including `GistClientOptions`, `TokenInfoResult`, `Contact`, `ContactCreateInput`, `ContactLookup`, `Conversation`, `ConversationConvertToTicketInput`, `ConversationFilterQuery`, `Company`, `Deal`, `Article`, `Collection`, `CollectionContentItem`, `CollectionContentsUpdateRequest`, `HelpCenter`, `ArticleRedirect`, `Idea`, `IdeaCreateInput`, `IdeaUpdateInput`, `IdeaIssue`, `IdeaIssueCreateInput`, `IdeaIssueSearchInput`, `IdeaIssueProvider`, `IdeaIssueGithubDestination`, `IdeaIssueJiraDestination`, `IdeaIssueProviderName`, `IdeaIssueExternalProvider`, `IdeaIssuesResult`, `IdeaIssues`, `IdeaStatus`, `IdeaStatusPreview`, `IdeaStatusPreviewInput`, `IdeaChangeStatusInput`, `IdeaListParams`, `Ideas`, `Ticket`, `TicketActorFrom`, `TicketAddNoteInput`, `TicketAssigneeType`, `TicketAssignInput`, `TicketChangeStatusInput`, `TicketContactIdentifier`, `TicketCreateInput`, `TicketDeleteInput`, `TicketFilterQuery`, `TicketLinkInput`, `TicketMessage`, `TicketMessageAuthor`, `TicketMessageFrom`, `TicketMessageInput`, `TicketMessagesParams`, `TicketShareInput`, `TicketStatus`, `TicketType`, `TicketState`, `TicketsListParams`, `TicketsSearchParams`, `TicketUnlinkInput`, `TicketUpdateInput`, `TicketWriteFields`, `Asset`, `NewsItem`, `EcommerceStore`, `PageOptions`, and resource interfaces. Use `import type { ... } from "@gistplatform/gist-api"`.
 
 ```ts
 import {
@@ -1190,7 +1276,7 @@ npm pack --dry-run --ignore-scripts
 
 `npm run verify` runs strict TypeScript typechecking, builds ESM and CommonJS output, runs the offline parity check, and verifies packed consumers. The consumer verifier packs a tarball with lifecycle scripts disabled, checks the published file allowlist and package metadata, installs it offline twice with scripts disabled in isolated ESM and CommonJS consumer projects, runs their runtime fixtures and strict TypeScript fixtures, and confirms the package has no runtime dependencies and that both module formats expose the same named API with correct error class identity within each format.
 
-`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (162 operations and 506 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
+`npm test` builds and runs the offline `node:test` suite. Tests mock HTTP and never call the live Gist API. `npm run parity` runs standalone against the checked-in `scripts/inventory.json` (165 operations and 512 contract cases) and checks the built public methods and executed case IDs for missing, unexpected, duplicate or skipped coverage; pass a contract Markdown path to also check for drift: `npm run parity -- path/to/contract.md`.
 
 The live smoke script (`npm run smoke`) is a manual check only and is never run by tests or CI. It writes live data across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records the API cannot delete), so run it only against an authorized test workspace:
 

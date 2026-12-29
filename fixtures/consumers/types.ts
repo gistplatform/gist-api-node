@@ -54,6 +54,16 @@ import {
   type Idea,
   type IdeaChangeStatusInput,
   type IdeaCreateInput,
+  type IdeaIssue,
+  type IdeaIssueCreateInput,
+  type IdeaIssueExternalProvider,
+  type IdeaIssueGithubDestination,
+  type IdeaIssueJiraDestination,
+  type IdeaIssueProvider,
+  type IdeaIssueProviderName,
+  type IdeaIssueSearchInput,
+  type IdeaIssues,
+  type IdeaIssuesResult,
   type IdeaListParams,
   type Ideas,
   type IdeasResources,
@@ -598,6 +608,111 @@ async function typeChecks(): Promise<void> {
     notification: "none",
   };
   void unlinkedPreview;
+  const ideaIssues: IdeaIssues = client.ideaIssues;
+  const ideaIssuesResult: IdeaIssuesResult = {
+    issues: [
+      {
+        id: 7,
+        provider: "linear",
+        identifier: "ENG-7",
+        title: "Export reports",
+        url: "https://linear.app/acme/issue/ENG-7",
+        state: "In Progress",
+        state_type: "started",
+        sync: false,
+        updated_at: "2026-12-01T09:00:00.000Z",
+      },
+      {
+        id: 21,
+        provider: "jira",
+        disconnected: true,
+        sync: false,
+        state: "Disconnected",
+        identifier: "ENG-21",
+        title: "Disconnected issue",
+      },
+    ],
+    providers: [
+      {
+        provider: "app-27",
+        name: "Acme Issues",
+        revision: "r1",
+        states: ["open", "started"],
+        enabled: true,
+        mapping: {},
+      },
+    ],
+    github_destination: {
+      repository: "acme/widgets",
+      repository_id: "33",
+      visibility: "private",
+    },
+    jira_destination: {
+      site_id: "site-1",
+      project_id: "100",
+      project_name: "ENG",
+      issue_type_id: "10001",
+      issue_type_name: "Task",
+      create_enabled: true,
+      required_fields: [],
+      revision: "jira-r1",
+    },
+    extra: "kept",
+  };
+  const ideaIssue: IdeaIssue = ideaIssuesResult.issues[0];
+  const ideaIssueProvider: IdeaIssueProvider =
+    ideaIssuesResult.providers![0];
+  const ideaIssueGithubDestination: IdeaIssueGithubDestination =
+    ideaIssuesResult.github_destination!;
+  const ideaIssueJiraDestination: IdeaIssueJiraDestination =
+    ideaIssuesResult.jira_destination!;
+  const ideaIssueExternalProvider: IdeaIssueExternalProvider = "app-27";
+  const ideaIssueProviderName: IdeaIssueProviderName = "linear";
+  const ideaIssueUrl: string | undefined = ideaIssue.url;
+  const ideaIssueSync: boolean = ideaIssue.sync;
+  const ideaIssuesList: Promise<IdeaIssuesResult> =
+    client.ideaIssues.list(42);
+  const ideaIssuesListByString: Promise<IdeaIssuesResult> =
+    client.ideaIssues.list("42");
+  const ideaIssueSearchInput: IdeaIssueSearchInput = {
+    provider: "app-27",
+    query: "Export reports",
+  };
+  const ideaIssueSearch: Promise<IdeaIssuesResult> =
+    client.ideaIssues.search(42, ideaIssueSearchInput);
+  const ideaIssueCreateInput: IdeaIssueCreateInput = {
+    title: "Export reports",
+    request_id: "create-1",
+    confirm: true,
+    destination: "linear-destination-v1",
+    projects_developer_app_id: 9,
+  };
+  const createdIdeaIssue: Promise<IdeaIssuesResult> =
+    client.ideaIssues.create(42, ideaIssueCreateInput);
+  const githubIssueCreate: IdeaIssueCreateInput = {
+    provider: "github",
+    title: "Export reports",
+    request_id: "gh-1",
+    confirm: true,
+    repository: "acme/widgets",
+    repository_id: "33",
+    visibility: "private",
+  };
+  const jiraIssueCreate: IdeaIssueCreateInput = {
+    provider: "jira",
+    title: "Export reports",
+    request_id: "jira-1",
+    confirm: true,
+    jira_revision: "jira-r1",
+    fields: { priority: "3", customfield_1: 2.5 },
+  };
+  const externalIssueCreate: IdeaIssueCreateInput = {
+    provider: "app-27",
+    provider_revision: "r1",
+    title: "Export reports",
+    request_id: "app-1",
+    confirm: true,
+  };
   const newsItem: Promise<NewsItem> = client.newsItems.find(1, 2);
   const store: Promise<EcommerceStore> = client.ecommerce.stores.find("store-1");
   const storeInput: EcommerceStoreCreateParams = {
@@ -719,6 +834,25 @@ async function typeChecks(): Promise<void> {
   void ideaDescription;
   void ideaStatusValue;
   void ideaPreviewResponse;
+  void ideaIssues;
+  void ideaIssuesResult;
+  void ideaIssue;
+  void ideaIssueProvider;
+  void ideaIssueGithubDestination;
+  void ideaIssueJiraDestination;
+  void ideaIssueExternalProvider;
+  void ideaIssueProviderName;
+  void ideaIssueUrl;
+  void ideaIssueSync;
+  void ideaIssuesList;
+  void ideaIssuesListByString;
+  void ideaIssueSearchInput;
+  void ideaIssueSearch;
+  void ideaIssueCreateInput;
+  void createdIdeaIssue;
+  void githubIssueCreate;
+  void jiraIssueCreate;
+  void externalIssueCreate;
   void newsItem;
   void store;
   void storeInput;
@@ -953,6 +1087,26 @@ async function typeChecks(): Promise<void> {
   void client.ideas.changeStatus(42, { status: "planned" });
   // @ts-expect-error ideas.changeStatus review must be a string
   void client.ideas.changeStatus(42, { status: "planned", review: 1 });
+  // @ts-expect-error ideaIssues.list requires a string or integer idea id
+  void client.ideaIssues.list(true);
+  // @ts-expect-error ideaIssues.search requires attributes
+  void client.ideaIssues.search(42);
+  // @ts-expect-error ideaIssues.search provider must be an external app-N provider
+  void client.ideaIssues.search(42, { provider: "linear", query: "Export" });
+  // @ts-expect-error ideaIssues.search query must be a string
+  void client.ideaIssues.search(42, { provider: "app-27", query: 1 });
+  // @ts-expect-error ideaIssues.create requires attributes
+  void client.ideaIssues.create(42);
+  // @ts-expect-error ideaIssues.create provider is constrained
+  void client.ideaIssues.create(42, { provider: "other" });
+  // @ts-expect-error ideaIssues.create confirm must be boolean
+  void client.ideaIssues.create(42, { confirm: "true" });
+  // @ts-expect-error ideaIssues.create projects_developer_app_id must be a string or number
+  void client.ideaIssues.create(42, { projects_developer_app_id: true });
+  // @ts-expect-error ideaIssues.create Jira fields must be scalar strings or numbers
+  void client.ideaIssues.create(42, { provider: "jira", fields: { team: [1] } });
+  // @ts-expect-error ideaIssues.create requires a string or integer idea id
+  void client.ideaIssues.create(true, { identifier: "ENG-7" });
   // @ts-expect-error conversations.convertToTicket requires ticket_type_id
   void client.conversations.convertToTicket(42, {});
   // @ts-expect-error conversations.convertToTicket requires a string or integer conversation id
